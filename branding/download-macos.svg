@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="74" viewBox="0 0 360 74" role="img" aria-labelledby="title">
+  <title id="title">Скачать Hub для macOS 13+ (Preview)</title>
+  <rect x="1" y="1" width="358" height="72" rx="14" fill="#5342A6" stroke="#8471DE" stroke-width="2"/>
+  <rect x="13" y="13" width="48" height="48" rx="10" fill="#3C2E80"/>
+  <path d="M37 24v18m-7-7 7 7 7-7M27 48h20" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="76" y="34" fill="#FFFFFF" font-size="21" font-weight="700">Скачать Hub для Mac</text>
+    <text x="77" y="54" fill="#F0EAFF" font-size="14">macOS 13+ · Preview</text>
+  </g>
+  <path d="M322 37h15m-5-5 5 5-5 5" fill="none" stroke="#E8DEFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

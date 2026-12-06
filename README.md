@@ -4,11 +4,11 @@
 
 Лаунчер Windows для Slot, Sync, Link, View и Blink. Не запускает инструменты сам и не меняет их настройки.
 
-[![Скачать Hub (Windows 10 / 11 · 64 бита)](branding/download-windows.svg)](https://github.com/uvi0n/Hub/releases/latest/download/Hub-Windows-x64.zip)
+[![Скачать Hub (Windows 10 / 11 · 64 бита)](branding/download-windows.svg)](https://github.com/uvi0n/Hub/releases/latest/download/Hub-Windows-x64.zip) [![Скачать Hub для Mac (macOS 13+ · Preview)](branding/download-macos.svg)](https://github.com/uvi0n/Hub/releases/download/macos-v0.1.0-preview/Hub-macOS-universal.zip)
 
 [Скачать ZIP напрямую](https://github.com/uvi0n/Hub/releases/latest/download/Hub-Windows-x64.zip) · [Все релизы](https://github.com/uvi0n/Hub/releases)
 
-**macOS:** отдельный архив ещё не опубликован.
+**macOS (Preview):** macOS 13+, Apple Silicon и Intel. Поиск по пяти программам и прямые ссылки на Mac-сборки Slot, Sync и Link, плюс расширение View. Blink пока только для Windows как отправитель. Приложение не скачивает Windows-файлы на Mac и не устанавливает обновления само. Запуск проверен на Apple Silicon в CI. Сборка не нотарифицирована Apple; Gatekeeper может заблокировать запуск. [Релиз Mac](https://github.com/uvi0n/Hub/releases/tag/macos-v0.1.0-preview).
 
 Открывайте инструменты с карточек. Если приложения нет, нажмите «Скачать»: Hub покажет этап загрузки и скачает проверенную версию и сохранит её отдельно, не заменяя существующую. Для Slot используется проверенная версия 1.3.35. У View кнопка «Настроить» показывает три шага и позволяет скопировать путь к расширению. Загрузить его папку нужно один раз на странице расширений Chrome или Edge. Если программа лежит в другом месте, щёлкните правой кнопкой по основной кнопке карточки и выберите нужный файл. Ctrl+F фокусирует поиск. Можно искать по задаче: «айфон», «ютуб», «виджеты» или «удалёнка». Кнопка «Релизы» открывает страницу проекта. «Проверить обновления» показывает последние публичные версии Slot, Sync, Link, View и Blink. Hub скачивает закреплённые версии только по нажатию и не заменяет ранее найденные приложения.
 
