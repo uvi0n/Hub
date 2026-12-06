@@ -17,8 +17,8 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.4.0")]
-[assembly: AssemblyFileVersion("0.1.4.0")]
+[assembly: AssemblyVersion("0.1.5.0")]
+[assembly: AssemblyFileVersion("0.1.5.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -365,6 +365,7 @@ sealed class MainPanel : Window {
   public void Verify(string directory){
     if(tools.Length!=5||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink"}))throw new Exception("Catalog");
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
+    if(HubUpdate.ExactRelease(new Version(0,1,7,0))!="https://github.com/uvi0n/Hub/releases/download/v0.1.7/"||HubUpdate.ExactRelease(new Version(0,1,7,8))!=null)throw new Exception("Exact update URLs");
     if(list.Children.Count!=5||Icon==null)throw new Exception("Cards or embedded logo");
     downloading="Sync";downloadStatus="Проверяю пакет…";Render();
     if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download progress row");

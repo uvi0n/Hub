@@ -11,7 +11,7 @@ using System.Reflection;
 
 static class HubUpdate {
   public const string Releases="https://github.com/uvi0n/Hub/releases";
-  const string Download=Releases+"/latest/download/";
+  const string LatestApi="https://api.github.com/repos/uvi0n/Hub/releases/latest";
   public static readonly bool Online=true;
   const string ManifestFile="hub-update.txt", SignatureFile="hub-update.sig";
   const string BinaryFile="Hub-update.exe", PendingName=".hub-update", DisableName=".hub-no-auto-update";
@@ -71,20 +71,21 @@ static class HubUpdate {
       return v;
     }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(CryptographicException){return null;}
   }
-  static byte[] Fetch(string root,string name,int max,CancellationToken cancel,bool optional){
-    var local=Path.Combine(root,"releases");
-    cancel.ThrowIfCancellationRequested();
-    if(RealDir(local)&&RealFile(Path.Combine(local,ManifestFile))) {
-      return ReadSmall(Path.Combine(local,name),max);
-    }
-    if(!Online)return null;
-    Uri uri=new Uri(Download+name);
+  internal static string ExactRelease(Version v){
+    if(v==null||v.Major>99999||v.Minor>99999||v.Build<0||v.Build>99999||v.Revision>0)return null;
+    return Releases+"/download/v"+v.ToString(3)+"/";
+  }
+  static byte[] Fetch(Uri uri,int max,CancellationToken cancel,bool optional,bool metadata=false){
     ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
     for(int hop=0;hop<5;hop++){
-      if(uri.Scheme!=Uri.UriSchemeHttps||!uri.IsDefaultPort||(!uri.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase)&&!uri.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase)))throw new IOException("Unexpected update host.");
+      bool trusted=metadata ? hop==0&&uri.Host=="api.github.com"&&uri.AbsolutePath=="/repos/uvi0n/Hub/releases/latest" :
+        uri.Host=="github.com"||uri.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase);
+      if(uri.Scheme!=Uri.UriSchemeHttps||!uri.IsDefaultPort||uri.UserInfo.Length!=0||!trusted)throw new IOException("Unexpected update host.");
       cancel.ThrowIfCancellationRequested();
       var request=(HttpWebRequest)WebRequest.Create(uri);
       request.UserAgent="Hub/"+Current;request.AllowAutoRedirect=false;
+      if(metadata)request.Accept="application/vnd.github+json";
+      request.Headers[HttpRequestHeader.CacheControl]="no-cache";
       request.Timeout=9000;request.ReadWriteTimeout=9000;
       request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.Reload);
       using(cancel.Register(()=>request.Abort())){
@@ -122,14 +123,31 @@ static class HubUpdate {
     var ready=Validate(pending,out existingHash);
     if(ready!=null&&ready>Current)return "Hub "+ready.ToString(3)+" загружен. Установится при следующем запуске.";
     if(Directory.Exists(pending))RemoveStage(pending);
-    var manifest=Fetch(root,ManifestFile,512,token,true);
+    token.ThrowIfCancellationRequested();
+    var directory=Path.Combine(root,"releases");
+    bool local=RealDir(directory)&&RealFile(Path.Combine(directory,ManifestFile));
+    string exact=null;
+    Version announced=null;
+    if(!local){
+      if(!Online)return "Подписанных обновлений пока нет.";
+      var freshness=DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+      var metadata=Fetch(new Uri(LatestApi+"?fresh="+freshness),65536,token,true,true);
+      if(metadata==null)return "Подписанных обновлений пока нет.";
+      announced=Catalog.LatestFrom(Encoding.UTF8.GetString(metadata));
+      exact=ExactRelease(announced);
+      if(exact==null)throw new IOException("Не удалось определить точную версию релиза.");
+      if(announced<=Current)return "Установлена последняя версия Hub.";
+    }
+    Func<string,int,bool,byte[]> file=(name,limit,optional)=>local?ReadSmall(Path.Combine(directory,name),limit):
+      Fetch(new Uri(exact+name),limit,token,optional);
+    var manifest=file(ManifestFile,512,true);
     if(manifest==null)return "Подписанных обновлений пока нет.";
-    var sig=Fetch(root,SignatureFile,384,token,false);
+    var sig=file(SignatureFile,384,false);
     string hash;
     var v=Authenticate(manifest,sig,out hash);
-    if(v==null)throw new IOException("Подпись обновления не прошла проверку.");
+    if(v==null||(announced!=null&&v!=announced))throw new IOException("Подпись или версия обновления не прошла проверку.");
     if(v<=Current)return "Установлена последняя версия Hub.";
-    var exe=Fetch(root,BinaryFile,MaxExe,token,false);
+    var exe=file(BinaryFile,MaxExe,false);
     using(var input=new MemoryStream(exe)){if(!Matches(input,hash))throw new IOException("Контрольная сумма обновления не совпала.");}
     string tmp=Path.Combine(root,".hub-stage-"+Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(tmp);
