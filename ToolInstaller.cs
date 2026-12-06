@@ -20,7 +20,7 @@ static class ToolInstaller {
   static readonly Package[] packages={
     new Package("Slot","v1.3.35","Slot.exe","768ac7c8be803419a1c1a91ba71af83620bc89cdaa4e168edf71302c2f23343b","Slot.exe",4*MiB,false),
     new Package("Sync","v0.1.4","Sync-Windows-x64.zip","9c041c212ecd3b893eb19ed49d8aaf9715992f4ca71ae9a5f1c261de7357f528","Sync.exe",1*MiB,true),
-    new Package("Link","v0.1.3","Link-Windows-x64.zip","6390baf6f44e3637f1fbcf6aaa6ac78a7665de6c5ed138c968bb29993fd4107b","Link.exe",1*MiB,true),
+    new Package("Link","v0.1.4","Link-Windows-x64.zip","c635d769dae1af83121a6a835b6ca8d246ccbdd4f7686a94c36898995aa3ac03","Link.exe",1*MiB,true),
     new Package("View","v0.1.2","View-Chrome-Edge.zip","d62176f5aa89ae66f2ab41b041a38d1daa2a0be2908a5757472ab6e4d149eedd",@"extension\manifest.json",1*MiB,true),
     new Package("Blink","v9.1.1","Blink-Windows-x64.zip","43a81e81be074bca64b066c2c8e49887cba88dcfca09ec355555eccce2201c90",@"Blink\Blink.exe",30*MiB,true)
   };
@@ -30,6 +30,10 @@ static class ToolInstaller {
   public static string Installed(string root,string name){
     var p=Find(name); if(p==null)return null;
     string folder=DirectoryFor(root,p), candidate=Path.Combine(folder,p.Entry);
+    if(name=="Link"&&!Directory.Exists(folder)){
+      var previous=Path.Combine(root,"tools","Link","v0.1.3");
+      if(RealDir(previous)){folder=previous;candidate=Path.Combine(folder,p.Entry);}
+    }
     if(!RealDir(Path.Combine(root,"tools"))||!RealDir(Path.GetDirectoryName(folder))||!RealDir(folder)||!RealDir(Path.GetDirectoryName(candidate)))return null;
     return File.Exists(candidate)&&(File.GetAttributes(candidate)&FileAttributes.ReparsePoint)==0?candidate:null;
   }
@@ -100,7 +104,7 @@ static class ToolInstaller {
       }
     }
   }
-  public static string Install(string root,string name,CancellationToken cancel){
+  public static string Install(string root,string name,CancellationToken cancel,IProgress<string> progress=null){
     var p=Find(name);if(p==null)throw new ArgumentException("Нет проверенного источника.");
     if(!RealDir(root))throw new IOException("Недопустимая папка Hub.");
     string home=Path.Combine(root,"tools"), app=Path.Combine(home,name), final=DirectoryFor(root,p);
@@ -112,11 +116,14 @@ static class ToolInstaller {
     var files=Path.Combine(stage,"payload");EnsureDir(stage);EnsureDir(files);
     try{
       var package=Path.Combine(stage,"download");
+      if(progress!=null)progress.Report("Скачиваю…");
       Download(p,package,cancel);
+      if(progress!=null)progress.Report("Проверяю пакет…");
       using(var input=File.OpenRead(package))using(var sha=SHA256.Create()){
         string hash=BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
         if(hash!=p.Sha)throw new IOException("Контрольная сумма пакета не совпала. Ничего не установлено.");
       }
+      if(progress!=null)progress.Report("Сохраняю файлы…");
       if(p.Zip)Extract(package,files,cancel);
       else File.Move(package,Path.Combine(files,p.Entry));
       if(!File.Exists(Path.Combine(files,p.Entry)))throw new IOException("В пакете не найдено приложение.");

@@ -17,8 +17,8 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyFileVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyFileVersion("0.1.3.0")]
 
 static class HubApp {
   [STAThread] static int Main(string[] args) {
@@ -75,6 +75,8 @@ sealed class MainPanel : Window {
   readonly CheckBox automatic=new CheckBox();
   readonly DispatcherTimer timer;
   CancellationTokenSource running,installing;
+  string downloading, downloadStatus;
+  TextBlock downloadText;
   bool closing;
   ToolEntry[] tools;
   readonly Dictionary<string,string> remoteStatus=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -97,6 +99,11 @@ sealed class MainPanel : Window {
     Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
 
     var mast=new DockPanel{Margin=new Thickness(1,0,0,7)};
+    using(var logo=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.Brand.png")){
+      Icon=BitmapFrame.Create(logo,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+    }
+    var brand=new Image{Source=Icon,Width=25,Height=25,Margin=new Thickness(0,0,8,0),VerticalAlignment=VerticalAlignment.Center};
+    DockPanel.SetDock(brand,Dock.Left);mast.Children.Add(brand);
     var version=Text("v"+HubUpdate.Current.ToString(3),12,"HubDim",false);
     DockPanel.SetDock(version,Dock.Right);mast.Children.Add(version);mast.Children.Add(Text("HUB",13,"HubAccent",true));body.Children.Add(mast);
     body.Children.Add(Text("Мои приложения",33,"HubText",true));
@@ -167,16 +174,21 @@ sealed class MainPanel : Window {
 
   async Task InstallTool(ToolEntry entry) {
     if(closing||installing!=null)return;
-    var c=new CancellationTokenSource();installing=c;
+    var c=new CancellationTokenSource();installing=c;downloading=entry.Name;downloadStatus="Скачиваю…";
     notice.Text="Скачиваю "+entry.Name+" "+ToolInstaller.KnownVersion(entry.Name)+" и проверяю пакет…";Render();
     try{
-      var file=await Task.Run(()=>ToolInstaller.Install(root,entry.Name,c.Token),c.Token);
+      var progress=new Progress<string>(message=>{
+        if(closing||c.IsCancellationRequested||installing!=c)return;
+        downloadStatus=message;
+        if(downloadText!=null)downloadText.Text=message;
+      });
+      await Task.Run(()=>ToolInstaller.Install(root,entry.Name,c.Token,progress),c.Token);
       if(!closing&&!c.IsCancellationRequested){
         LoadCatalog();
         notice.Text=entry.Extension?"View скачан. Нажми «Папка» и загрузи её в Chrome или Edge.":entry.Name+" готов. Нажми «Открыть».";
       }
-    }catch(Exception e){if(!closing&&!c.IsCancellationRequested)notice.Text="Не удалось установить "+entry.Name+": "+e.Message;}
-    finally{installing=null;c.Dispose();if(!closing)Render();}
+    }catch(Exception e){if(!closing)notice.Text=c.IsCancellationRequested?"Загрузка отменена; установленные приложения не изменились.":"Не удалось установить "+entry.Name+": "+e.Message;}
+    finally{installing=null;downloading=null;downloadText=null;c.Dispose();if(!closing)Render();}
   }
   void SelectLocal(ToolEntry entry){
     var picker=new Microsoft.Win32.OpenFileDialog{
@@ -199,12 +211,12 @@ sealed class MainPanel : Window {
       if(tool.Available)continue;
       var installed=ToolInstaller.Installed(root,tool.Name);
       if(installed!=null&&Catalog.UseSelected(tool,installed))
-        tool.VersionLabel=(tool.Extension?"Файлы расширения":"Установлено в Hub")+" · "+ToolInstaller.KnownVersion(tool.Name);
+        tool.VersionLabel=(tool.Extension?"Файлы расширения":"Установлено в Hub")+" · "+(tool.Name=="Blink"?ToolInstaller.KnownVersion(tool.Name):Catalog.Pretty(tool.Version));
     }
     Catalog.ReadSelections(tools,root);
   }
   void Render(){
-    list.Children.Clear();
+    list.Children.Clear();downloadText=null;
     var q=search.Text.Trim();
     foreach(var tool in tools??new ToolEntry[0]){
       if(q.Length>0&&(tool.Name+" "+tool.Subtitle).IndexOf(q,StringComparison.CurrentCultureIgnoreCase)<0)continue;
@@ -223,12 +235,15 @@ sealed class MainPanel : Window {
       reset.Click+=(a,b)=>ForgetLocal(tool);adjust.Items.Add(reset);
       main.ContextMenu=adjust;
       if(tool.Extension)main.ToolTip="Загрузи эту папку в списке расширений Chrome или Edge";
-      if(tool.ReleasePage!=null)actions.Children.Add(Btn("Релизы",()=>OpenUrl(tool.ReleasePage)));
+      if(downloading==tool.Name)actions.Children.Add(Btn("Отменить",()=>{if(installing!=null)installing.Cancel();}));
+      else if(tool.ReleasePage!=null)actions.Children.Add(Btn("Релизы",()=>OpenUrl(tool.ReleasePage)));
       actions.Children.Add(main);DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
       var text=new StackPanel{Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
       text.Children.Add(Text(tool.Name+" · "+tool.Subtitle,14,"HubText",true));
       string latest;
-      text.Children.Add(Text(remoteStatus.TryGetValue(tool.Name,out latest)?tool.VersionLabel+"  ·  "+latest:tool.VersionLabel,12,"HubDim",false));
+      var detail=Text(downloading==tool.Name?downloadStatus:remoteStatus.TryGetValue(tool.Name,out latest)?tool.VersionLabel+"  ·  "+latest:tool.VersionLabel,12,"HubDim",false);
+      if(downloading==tool.Name)downloadText=detail;
+      text.Children.Add(detail);
       row.Children.Add(text);list.Children.Add(Frame(row,new Thickness(13,9,12,9)));
     }
     if(list.Children.Count==0)list.Children.Add(Text("Ничего не найдено.",14,"HubDim",false));
@@ -275,7 +290,10 @@ sealed class MainPanel : Window {
   public void Verify(string directory){
     if(tools.Length!=5||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink"}))throw new Exception("Catalog");
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
-    if(list.Children.Count!=5)throw new Exception("Cards");
+    if(list.Children.Count!=5||Icon==null)throw new Exception("Cards or embedded logo");
+    downloading="Sync";downloadStatus="Проверяю пакет…";Render();
+    if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download progress row");
+    downloading=null;Render();
     search.Text="браузера";if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search");
     search.Clear();if(list.Children.Count!=5)throw new Exception("Search clear");
     body.Measure(new Size(790,900));body.Arrange(new Rect(0,0,790,body.DesiredSize.Height));body.UpdateLayout();
