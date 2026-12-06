@@ -1,0 +1,38 @@
+name: Build macOS Hub preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos/hub-preview]
+    paths:
+      - macos/**
+      - Hub.png
+      - .github/workflows/macos-preview.yml
+permissions:
+  contents: read
+jobs:
+  macos-preview:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build universal macOS app
+        run: bash macos/build.sh
+      - name: Smoke test the packaged app through Launch Services
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/hub-smoke"
+          mkdir -p "$work"
+          ditto -x -k macos/out/Hub-macOS-universal.zip "$work"
+          codesign --verify --strict "$work/Hub.app"
+          lipo "$work/Hub.app/Contents/MacOS/Hub" -verify_arch arm64 x86_64
+          open -na "$work/Hub.app" --args --smoke-report "$work/smoke.txt"
+          for i in {1..30}; do if [[ -s "$work/smoke.txt" ]]; then break; fi; sleep 1; done
+          cat "$work/smoke.txt"
+          grep -q '^PASS:' "$work/smoke.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Hub-macOS-universal
+          path: macos/out/Hub-macOS-universal.zip
+          if-no-files-found: error
