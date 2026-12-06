@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.13.0")]
-[assembly: AssemblyFileVersion("0.1.13.0")]
+[assembly: AssemblyVersion("0.1.14.0")]
+[assembly: AssemblyFileVersion("0.1.14.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -118,7 +118,7 @@ sealed class MainPanel : Window {
   readonly string root, docs, desk, local, toolRoot;
   readonly StackPanel body=new StackPanel{Margin=new Thickness(25,16,25,22)};
   readonly StackPanel list=new StackPanel();
-  readonly StackPanel externalList=new StackPanel{Margin=new Thickness(0,9,0,9)};
+  readonly StackPanel externalList=new StackPanel{Margin=new Thickness(0,22,0,9)};
   readonly StackPanel previewContent=new StackPanel();
   readonly Border preview;
   readonly WrapPanel recovery=new WrapPanel{Margin=new Thickness(0,0,0,7)};
@@ -128,8 +128,14 @@ sealed class MainPanel : Window {
   readonly TextBlock notice=new TextBlock();
   readonly TextBox search=new TextBox();
   readonly ComboBox filter=new ComboBox();
-  readonly TextBlock catalogCount=new TextBlock();
-  readonly Button check,refresh,updateAll;
+  readonly Button check,refresh,updateAll,settingsButton;
+  readonly StackPanel footerActions=new StackPanel{Orientation=Orientation.Horizontal};
+  readonly Border settings;
+  readonly ComboBox themePicker=new ComboBox();
+  readonly Button[] filters=new Button[4];
+  StackPanel responsiveFilters;
+  Grid responsiveSearch;
+  bool changingTheme,lightTheme;
   readonly CheckBox automatic=new CheckBox(), automaticTools=new CheckBox();
   readonly DispatcherTimer timer;
   CancellationTokenSource running,installing;
@@ -139,7 +145,40 @@ sealed class MainPanel : Window {
   ToolEntry[] tools;
   readonly Dictionary<string,Version> checkedVersions=new Dictionary<string,Version>(StringComparer.Ordinal);
   readonly string[] keys={"HubWindow","HubCard","HubInputBg","HubButtonBg","HubBorder","HubText","HubDim","HubAccent","HubOnAccent","HubStop","HubSelected","HubHover"};
-  readonly string[] colors={"#0E1320","#171F30","#101725","#24314B","#2B3853","#EEF4FF","#A6B6D4","#ADC3FF","#111D39","#FFC0C8","#32446B","#18FFFFFF"};
+  readonly string[] colors={"#1B1C1E","#242527","#1B1C1E","#282A2D","#393B3E","#F1F2F4","#A5A9B0","#A6D9CD","#14241F","#FFC0C8","#36383B","#18FFFFFF"};
+  readonly string[] lightColors={"#F5F6F7","#FFFFFF","#FFFFFF","#F0F1F2","#D0D4D8","#1B2024","#555F66","#A6D9CD","#14241F","#F8BCC5","#E0E6E7","#10000000"};
+  const string ThemeFile="appearance.txt";
+  static bool ReadLightTheme(string folder){
+    try{
+      var file=new FileInfo(Path.Combine(folder,ThemeFile));
+      return file.Exists&&file.Length<=16&&(file.Attributes&FileAttributes.ReparsePoint)==0&&
+        String.Equals(File.ReadAllText(file.FullName).Trim(),"light",StringComparison.Ordinal);
+    }catch{return false;}
+  }
+  static void SaveLightTheme(string folder,bool light){
+    var file=Path.Combine(folder,ThemeFile);
+    if(File.Exists(file)&&(File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected appearance file");
+    var temp=Path.Combine(folder,ThemeFile+"."+Guid.NewGuid().ToString("N")+".tmp");
+    try{
+      using(var stream=new StreamWriter(new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)))stream.Write(light?"light":"dark");
+      if(File.Exists(file)) File.Replace(temp,file,null); else File.Move(temp,file);
+    }finally{if(File.Exists(temp))File.Delete(temp);}
+  }
+  void PaintTheme(bool light){
+    lightTheme=light;
+    var active=light?lightColors:colors;
+    for(int i=0;i<keys.Length;i++)Resources[keys[i]]=B(active[i]);
+  }
+  void ApplyThemeChoice(){
+    if(changingTheme||themePicker.SelectedIndex<0)return;
+    var next=themePicker.SelectedIndex==1;
+    if(next==lightTheme)return;
+    try{SaveLightTheme(root,next);PaintTheme(next);}
+    catch{
+      changingTheme=true;themePicker.SelectedIndex=lightTheme?1:0;changingTheme=false;
+      notice.Text="Не удалось сохранить тему.";
+    }
+  }
 
   public MainPanel(string root,bool test,bool isolated=false) {
     this.root=root;
@@ -148,19 +187,19 @@ sealed class MainPanel : Window {
     local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     if(isolated)docs=desk=local=Path.Combine(root,"fixture-only");
     toolRoot=test||Directory.Exists(Path.Combine(root,"tools"))?root:Path.Combine(local,"Programs","Hub");
-    Title="Hub · Мои приложения"; Width=850; Height=735; MinWidth=320; MinHeight=330;
+    Title="Hub · Мои приложения"; Width=692; Height=590; MinWidth=320; MinHeight=330;
     WindowStartupLocation=WindowStartupLocation.CenterScreen; UseLayoutRounding=true;
-    FontFamily=new FontFamily("Segoe UI"); FontSize=14;
+    FontFamily=new FontFamily("Segoe UI"); FontSize=13;
     using(var res=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.Themes.xaml"))
       Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(res));
-    for(int i=0;i<keys.Length;i++)Resources[keys[i]]=B(colors[i]);
+    PaintTheme(ReadLightTheme(root));
     SetResourceReference(BackgroundProperty,"HubWindow");
     body.SetResourceReference(Panel.BackgroundProperty,"HubWindow");
     WindowStyle=WindowStyle.None;
-    WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=34,ResizeBorderThickness=new Thickness(5),GlassFrameThickness=new Thickness(0),UseAeroCaptionButtons=false});
+    WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=40,CornerRadius=new CornerRadius(10),ResizeBorderThickness=new Thickness(5),GlassFrameThickness=new Thickness(0),UseAeroCaptionButtons=false});
     var shell=new DockPanel{LastChildFill=true};shell.SetResourceReference(Panel.BackgroundProperty,"HubWindow");
-    var caption=new DockPanel{Height=34};
-    caption.SetResourceReference(Panel.BackgroundProperty,"HubButtonBg");
+    var caption=new DockPanel{Height=40};
+    caption.SetResourceReference(Panel.BackgroundProperty,"HubWindow");
     DockPanel.SetDock(caption,Dock.Top);shell.Children.Add(caption);
     foreach(var key in new[]{"Закрыть","Развернуть","Свернуть"}){
       var cmd=key;var action=Btn(cmd=="Закрыть"?"×":cmd=="Развернуть"?"□":"−",()=>{
@@ -169,66 +208,93 @@ sealed class MainPanel : Window {
         else if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);
         else SystemCommands.MaximizeWindow(this);
       });
-      action.Margin=new Thickness(1,2,2,2);action.Padding=new Thickness(2);action.Width=32;action.MinHeight=25;
+      action.Margin=new Thickness(1,6,2,6);action.Padding=new Thickness(2);action.Width=30;action.MinHeight=25;
+      action.Background=Brushes.Transparent;action.BorderBrush=Brushes.Transparent;
       action.ToolTip=cmd;System.Windows.Automation.AutomationProperties.SetName(action,cmd);
       WindowChrome.SetIsHitTestVisibleInChrome(action,true);
       DockPanel.SetDock(action,Dock.Right);caption.Children.Add(action);
     }
-    var captionLabel=Text("Hub",13,"HubText",true);
-    captionLabel.VerticalAlignment=VerticalAlignment.Center;captionLabel.Margin=new Thickness(12,0,0,0);caption.Children.Add(captionLabel);
-    shell.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-    Content=shell;
-
-    var mast=new DockPanel{Margin=new Thickness(1,0,0,7)};
     using(var logo=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.Brand.png")){
       Icon=BitmapFrame.Create(logo,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
     }
-    var brand=new Image{Source=Icon,Width=25,Height=25,Margin=new Thickness(0,0,8,0),VerticalAlignment=VerticalAlignment.Center};
-    DockPanel.SetDock(brand,Dock.Left);mast.Children.Add(brand);
-    var version=Text("v"+HubUpdate.Current.ToString(3),12,"HubDim",false);
-    DockPanel.SetDock(version,Dock.Right);mast.Children.Add(version);mast.Children.Add(Text("HUB",13,"HubAccent",true));body.Children.Add(mast);
-    body.Children.Add(Text("Мои приложения",33,"HubText",true));
-    body.Children.Add(Text("Запускай инструменты и проверяй новые версии из одного окна.",14,"HubDim",false));
-    var controls=new DockPanel{Margin=new Thickness(0,12,0,8),LastChildFill=true};
-    refresh=Btn("Список",()=>{LoadCatalog();Render();});refresh.ToolTip="Обновить список установленных приложений";
-    refresh.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(refresh,Dock.Right);controls.Children.Add(refresh);
+    var brand=new Image{Source=Icon,Width=22,Height=22,Margin=new Thickness(12,0,8,0),VerticalAlignment=VerticalAlignment.Center};
+    DockPanel.SetDock(brand,Dock.Left);caption.Children.Add(brand);
+    var captionLabel=Text("Hub · Приложения",12,"HubText",true);
+    captionLabel.VerticalAlignment=VerticalAlignment.Center;caption.Children.Add(captionLabel);
+    var footer=new DockPanel{Margin=new Thickness(15,9,15,9),LastChildFill=true};
+    footer.SetResourceReference(Panel.BackgroundProperty,"HubWindow");
+    var footerBorder=new Border{Child=footer,BorderThickness=new Thickness(0,1,0,0)};
+    footerBorder.SetResourceReference(Border.BorderBrushProperty,"HubBorder");
+    DockPanel.SetDock(footerBorder,Dock.Bottom);shell.Children.Add(footerBorder);
+    DockPanel.SetDock(footerActions,Dock.Right);footer.Children.Add(footerActions);
+    var footerStatus=new DockPanel{Margin=new Thickness(7,0,5,0),VerticalAlignment=VerticalAlignment.Center};
+    var indicator=new System.Windows.Shapes.Ellipse{Width=7,Height=7,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+    indicator.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"HubAccent");
+    DockPanel.SetDock(indicator,Dock.Left);footerStatus.Children.Add(indicator);footerStatus.Children.Add(notice);
+    footer.Children.Add(footerStatus);
+    shell.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+    var windowFrame=new Border{Child=shell,BorderThickness=new Thickness(1)};
+    windowFrame.SetResourceReference(Border.BorderBrushProperty,"HubBorder");
+    Content=windowFrame;
+
+    var heading=new DockPanel{Margin=new Thickness(0,0,0,2)};
+    settingsButton=Btn("⚙",ToggleSettings);
+    settingsButton.Width=35;settingsButton.MinHeight=34;settingsButton.Padding=new Thickness(2);settingsButton.FontSize=16;
+    settingsButton.ToolTip="Настройки Hub";
+    System.Windows.Automation.AutomationProperties.SetName(settingsButton,"Настройки Hub");
+    System.Windows.Automation.AutomationProperties.SetAutomationId(settingsButton,"HubSettings");
+    DockPanel.SetDock(settingsButton,Dock.Right);heading.Children.Add(settingsButton);
+    var title=Text("Приложения",32,"HubText",true);title.TextWrapping=TextWrapping.NoWrap;heading.Children.Add(title);
+    body.Children.Add(heading);
+    body.Children.Add(Text("Твои утилиты в одном месте.",13,"HubDim",false));
+
+    var controls=new DockPanel{Margin=new Thickness(0,16,0,10),Name="CatalogControls"};
+    var filterStrip=new StackPanel{Orientation=Orientation.Horizontal};
+    for(int i=0;i<filters.Length;i++){
+      int index=i;
+      var chip=Btn(new[]{"Все","Установленные","↓","↑"}[i],()=>filter.SelectedIndex=index);
+      chip.MinHeight=30;chip.Padding=new Thickness(8,3,8,3);chip.Margin=new Thickness(0,2,4,2);
+      chip.ToolTip=new[]{"Все приложения","Установленные приложения","Можно скачать","С обновлением"}[i];
+      System.Windows.Automation.AutomationProperties.SetName(chip,(string)chip.ToolTip);
+      filterStrip.Children.Add(chip);filters[i]=chip;
+    }
+    DockPanel.SetDock(filterStrip,Dock.Left);controls.Children.Add(filterStrip);
     search.Style=(Style)FindResource("HubInput");search.MaxLength=80;search.ToolTip="Поиск по названию или назначению · Ctrl+F";
-    search.MinHeight=36;search.Padding=new Thickness(9,7,9,7);
+    search.MinHeight=32;search.Padding=new Thickness(30,5,31,5);
     System.Windows.Automation.AutomationProperties.SetName(search,"Поиск приложений");
-    var searchGroup=new Grid();
+    var searchGroup=new Grid{Width=180,HorizontalAlignment=HorizontalAlignment.Right};
     searchGroup.Children.Add(search);
-    var prompt=Text("Например: айфон, ютуб, виджеты",13,"HubDim",false);
-    prompt.Margin=new Thickness(10,0,9,0);prompt.VerticalAlignment=VerticalAlignment.Center;prompt.IsHitTestVisible=false;
+    var magnifier=LineIcon("M7,6 A4,4 0 1 1 6.99,6 M10,13 L14,17","HubDim");
+    magnifier.Margin=new Thickness(10,0,0,0);magnifier.HorizontalAlignment=HorizontalAlignment.Left;magnifier.VerticalAlignment=VerticalAlignment.Center;
+    searchGroup.Children.Add(magnifier);
+    var prompt=Text("Поиск",12,"HubDim",false);
+    prompt.Margin=new Thickness(30,0,9,0);prompt.VerticalAlignment=VerticalAlignment.Center;prompt.IsHitTestVisible=false;
     searchGroup.Children.Add(prompt);
     var clear=Btn("×",()=>{search.Clear();search.Focus();});
     clear.HorizontalAlignment=HorizontalAlignment.Right;clear.VerticalAlignment=VerticalAlignment.Center;
-    clear.Padding=new Thickness(9,0,9,0);clear.MinHeight=25;clear.Margin=new Thickness(0,0,6,0);
+    clear.Padding=new Thickness(6,0,6,0);clear.MinHeight=22;clear.Margin=new Thickness(0,0,5,0);
     clear.ToolTip="Очистить поиск · Esc";clear.Visibility=Visibility.Collapsed;
     System.Windows.Automation.AutomationProperties.SetName(clear,"Очистить поиск");
-    search.Padding=new Thickness(9,7,40,7);
     searchGroup.Children.Add(clear);
     search.TextChanged+=(a,b)=>clear.Visibility=search.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
     search.TextChanged+=(a,b)=>prompt.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     controls.Children.Add(searchGroup);body.Children.Add(controls);
-    var scope=new DockPanel{Margin=new Thickness(0,0,0,8),LastChildFill=true};
-    filter.Style=(Style)FindResource("HubSelect");filter.Width=188;filter.MinHeight=33;filter.MaxDropDownHeight=210;
+    responsiveFilters=filterStrip;responsiveSearch=searchGroup;
     filter.ItemsSource=new[]{"Все приложения","На этом ПК","Можно скачать","С обновлением"};
     filter.SelectedIndex=(int)CatalogFilter.All;
-    System.Windows.Automation.AutomationProperties.SetName(filter,"Фильтр приложений");
-    System.Windows.Automation.AutomationProperties.SetAutomationId(filter,"HubCatalogFilter");
-    StyleText(catalogCount,12,"HubDim",false);catalogCount.Margin=new Thickness(12,0,0,0);
-    catalogCount.VerticalAlignment=VerticalAlignment.Center;
-    DockPanel.SetDock(filter,Dock.Left);scope.Children.Add(filter);scope.Children.Add(catalogCount);body.Children.Add(scope);
     viewGuide=MakeViewGuide();
 
     var update=new StackPanel();
     update.Children.Add(Text("Автоматические обновления",17,"HubText",true));
-    StyleText(notice,13,"HubDim",false);notice.Margin=new Thickness(0,5,0,9);
-    notice.Text=HubUpdate.Online?"Проверка покажет версии на GitHub. Hub обновляет только проверенные пакеты.":"Hub принимает подписанные локальные обновления. Проверка также покажет свежие версии на GitHub.";
+    StyleText(notice,12,"HubDim",false);notice.Text="Готов к проверке";
+    notice.TextWrapping=TextWrapping.NoWrap;notice.TextTrimming=TextTrimming.CharacterEllipsis;
+    notice.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=notice});
     var ops=new WrapPanel{Margin=new Thickness(0,5,0,0)};
-    var quick=new WrapPanel();
-    check=Btn("Проверить обновления",async()=>await CheckUpdates(true),true);quick.Children.Add(check);
-    updateAll=Btn("Обновить все",async()=>await ShowUpdatePreview(null),true);quick.Children.Add(updateAll);
+    check=Btn("Проверить обновления",async()=>await CheckUpdates(true));
+    updateAll=Btn("Обновить все",async()=>await ShowUpdatePreview(null),true);
+    footerActions.Children.Add(updateAll);footerActions.Children.Add(check);
+    refresh=Btn("Обновить список",()=>{LoadCatalog();Render();});
+    refresh.ToolTip="Обновить список установленных приложений";
     updateAll.ToolTip="Обновить приложения, скачанные через Hub, из проверенных пакетов.";ToolTipService.SetShowOnDisabled(updateAll,true);
     automaticTools.Content="Автообновление приложений Hub";
     automaticTools.IsChecked=ToolsAutoEnabled(root);
@@ -249,11 +315,27 @@ sealed class MainPanel : Window {
     automatic.VerticalAlignment=VerticalAlignment.Center;automatic.Margin=new Thickness(10,4,0,4);
     automatic.SetResourceReference(Control.ForegroundProperty,"HubText");ops.Children.Add(automatic);
     update.Children.Add(ops);
+    var preferences=new StackPanel();
+    preferences.Children.Add(Text("Настройки",18,"HubText",true));
+    var optionRow=new WrapPanel{Margin=new Thickness(0,7,0,12)};
+    var themeLabel=Text("Тема оформления",13,"HubText",true);
+    themeLabel.VerticalAlignment=VerticalAlignment.Center;themeLabel.Margin=new Thickness(0,2,10,2);
+    optionRow.Children.Add(themeLabel);
+    themePicker.Style=(Style)FindResource("HubSelect");themePicker.Width=143;themePicker.MinHeight=32;
+    themePicker.ItemsSource=new[]{"Тёмная","Светлая"};themePicker.SelectedIndex=lightTheme?1:0;
+    System.Windows.Automation.AutomationProperties.SetName(themePicker,"Тема оформления");
+    System.Windows.Automation.AutomationProperties.SetAutomationId(themePicker,"HubTheme");
+    themePicker.SelectionChanged+=(s,e)=>ApplyThemeChoice();
+    optionRow.Children.Add(themePicker);preferences.Children.Add(optionRow);
+    preferences.Children.Add(update);preferences.Children.Add(refresh);
+    refresh.HorizontalAlignment=HorizontalAlignment.Left;
+    settings=Frame(preferences,new Thickness(12));settings.Visibility=Visibility.Collapsed;
     preview=Frame(previewContent,new Thickness(14,12,14,12));
     preview.Visibility=Visibility.Collapsed;
-    body.Children.Add(quick);body.Children.Add(notice);body.Children.Add(recovery);body.Children.Add(preview);
-    body.Children.Add(list);body.Children.Add(viewGuide);body.Children.Add(externalList);
-    body.Children.Add(Frame(update,new Thickness(14,10,14,12)));
+    body.Children.Add(settings);body.Children.Add(recovery);body.Children.Add(preview);
+    var catalogFrame=Frame(list,new Thickness(0));
+    catalogFrame.Margin=new Thickness(0);body.Children.Add(catalogFrame);
+    body.Children.Add(viewGuide);body.Children.Add(externalList);
     automatic.Click+=(s,e)=>{
       try{
         HubUpdate.SetEnabled(root,automatic.IsChecked==true);
@@ -278,6 +360,15 @@ sealed class MainPanel : Window {
     if(!test)Loaded+=(s,e)=>timer.Start();
     Closed+=(s,e)=>{closing=true;timer.Stop();ClosePreview();if(running!=null)running.Cancel();if(installing!=null)installing.Cancel();};
   }
+  void ToggleSettings(){
+    if(settings.Visibility==Visibility.Visible){settings.Visibility=Visibility.Collapsed;return;}
+    settings.Visibility=Visibility.Visible;settings.BringIntoView();
+  }
+  static System.Windows.Shapes.Path LineIcon(string geometry,string tone){
+    var icon=new System.Windows.Shapes.Path{Data=Geometry.Parse(geometry),StrokeThickness=1.5,StrokeLineJoin=PenLineJoin.Round,StrokeEndLineCap=PenLineCap.Round,StrokeStartLineCap=PenLineCap.Round,Width=13,Height=13,Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+    icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,tone);
+    return icon;
+  }
   static void StyleText(TextBlock t,double size,string tone,bool bold){
     t.FontSize=size;t.FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal;t.TextWrapping=TextWrapping.Wrap;
     t.SetResourceReference(TextBlock.ForegroundProperty,tone);
@@ -286,11 +377,11 @@ sealed class MainPanel : Window {
     var t=new TextBlock{Text=text,Margin=new Thickness(0,2,0,2)};StyleText(t,size,tone,bold);return t;
   }
   Button Btn(string label,Action callback,bool primary=false){
-    var b=new Button{Content=label,MinHeight=36,Padding=new Thickness(12,7,12,7),Margin=new Thickness(6,2,0,2)};
+    var b=new Button{Content=label,MinHeight=34,Padding=new Thickness(10,5,10,5),Margin=new Thickness(6,2,0,2),FontSize=12,FontWeight=FontWeights.SemiBold};
     b.Style=(Style)FindResource(primary?"HubPrimary":"HubButton");b.Click+=(s,e)=>callback();return b;
   }
   static Border Frame(UIElement child,Thickness padding){
-    var f=new Border{Child=child,Padding=padding,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(0,0,0,8)};
+    var f=new Border{Child=child,Padding=padding,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Margin=new Thickness(0,0,0,8)};
     f.SetResourceReference(Border.BackgroundProperty,"HubCard");f.SetResourceReference(Border.BorderBrushProperty,"HubBorder");return f;
   }
 
@@ -519,14 +610,29 @@ sealed class MainPanel : Window {
     return "Ничего не найдено.";
   }
   void Render(){
-    check.Content=wideCards?"Проверить обновления":"Проверить";check.ToolTip="Проверить обновления в GitHub";
-    body.Margin=wideCards?new Thickness(25,16,25,22):new Thickness(13,12,13,16);
+    var icon=LineIcon("M14,8 A5,5 0 1 0 15,13 M14,4 V8 H10","HubText");
+    icon.Margin=new Thickness(0,0,5,0);
+    var checkLabel=wideCards?"Проверить обновления":"Проверить";
+    var checkBody=new StackPanel{Orientation=Orientation.Horizontal};
+    checkBody.Children.Add(icon);checkBody.Children.Add(Text(checkLabel,12,"HubText",true));check.Content=checkBody;
+    check.ToolTip="Проверить обновления в GitHub";
+    System.Windows.Automation.AutomationProperties.SetName(check,"Проверить обновления");
+    body.Margin=wideCards?new Thickness(23,16,23,20):new Thickness(13,12,13,16);
+    responsiveSearch.Width=wideCards?180:Double.NaN;
+    responsiveSearch.HorizontalAlignment=wideCards?HorizontalAlignment.Right:HorizontalAlignment.Stretch;
+    DockPanel.SetDock(responsiveFilters,wideCards?Dock.Left:Dock.Top);
     list.Children.Clear();downloadText=null;RenderRecovery();
     var q=Catalog.Terms(search.Text);
     var mode=(CatalogFilter)Math.Max(0,filter.SelectedIndex);
     var entries=tools??new ToolEntry[0];
     updateAll.IsEnabled=installing==null&&UpdateQueue(entries,null).Length>0;
-    foreach(var tool in entries){
+    updateAll.Visibility=updateAll.IsEnabled?Visibility.Visible:Visibility.Collapsed;
+    for(int i=0;i<filters.Length;i++){
+      if(i==(int)mode)filters[i].SetResourceReference(Button.BackgroundProperty,"HubSelected");
+      else filters[i].SetResourceReference(Button.BackgroundProperty,"HubButtonBg");
+    }
+    var visualOrder=new[]{"Slot","Sync","Link","Blink","Mix","View"};
+    foreach(var tool in entries.OrderBy(t=>Array.IndexOf(visualOrder,t.Name))){
       Version latest;bool hasStatus=checkedVersions.TryGetValue(tool.Name,out latest);
       Version pin=PinnedUpdate(tool);
       bool newer=Catalog.AvailableUpdate(tool,latest)||pin!=null;
@@ -534,76 +640,84 @@ sealed class MainPanel : Window {
         mode==CatalogFilter.Download&&!tool.Available&&ToolInstaller.KnownVersion(tool.Name)!=null||
         mode==CatalogFilter.Updates&&newer;
       if(downloading!=tool.Name&&(!visible||!Catalog.Matches(tool,q)))continue;
-      var row=new Grid();
+      var row=new Grid{MinHeight=48,Margin=new Thickness(10,1,9,1)};
       row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
       row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-      row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-      row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-      var appIcon=new Image{Source=CardIcons[tool.Name],Width=30,Height=30,Stretch=Stretch.Uniform,SnapsToDevicePixels=true,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+      row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+      var appIcon=new Image{Source=CardIcons[tool.Name],Width=24,Height=24,Stretch=Stretch.Uniform,SnapsToDevicePixels=true,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
       RenderOptions.SetBitmapScalingMode(appIcon,BitmapScalingMode.HighQuality);
-      var tile=new Border{Width=39,Height=39,CornerRadius=new CornerRadius(10),Child=appIcon,Margin=new Thickness(0,1,11,0),VerticalAlignment=VerticalAlignment.Center};
-      tile.SetResourceReference(Border.BackgroundProperty,"HubButtonBg");
-      if(wideCards)row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-      Grid.SetRowSpan(tile,2);row.Children.Add(tile);
-      var actions=new WrapPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};
-      var main=Btn(!tool.Available?"Скачать":tool.Extension?"Настроить":"Открыть",async()=>{if(tool.Available)Launch(tool);else await InstallTool(tool);},true);
-      if(!tool.Available){
-        main.Content=tool.Extension?"Скачать":"Установить";
-        main.IsEnabled=installing==null;main.ToolTip="Скачать проверенную версию "+ToolInstaller.KnownVersion(tool.Name);
-      }
+      var tile=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(7),BorderThickness=new Thickness(1),Child=appIcon,Margin=new Thickness(0,0,9,0),VerticalAlignment=VerticalAlignment.Center};
+      tile.SetResourceReference(Border.BackgroundProperty,"HubButtonBg");tile.SetResourceReference(Border.BorderBrushProperty,"HubBorder");
+      row.Children.Add(tile);
+      var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};
+      bool active=downloading==tool.Name;
+      var main=Btn(active?"Отменить":pin!=null?"Обновить":!tool.Available?"Скачать":tool.Extension?"Настроить":"Открыть",async()=>{
+        if(active){if(installing!=null)installing.Cancel();}
+        else if(pin!=null)await ShowUpdatePreview(tool.Name);
+        else if(tool.Available)Launch(tool);
+        else await InstallTool(tool);
+      },pin!=null&&!active);
+      main.MinHeight=29;main.MinWidth=wideCards?83:69;main.Padding=new Thickness(7,3,7,3);
+      if(!active&&(!tool.Available||pin!=null))main.IsEnabled=installing==null;
+      if(pin!=null)main.ToolTip="Что изменилось в "+Catalog.Pretty(pin)+" перед установкой";
+      else if(tool.Extension&&tool.Available)main.ToolTip="Показать шаги установки View для Brave, Chrome или Edge";
+      else if(!tool.Available)main.ToolTip="Скачать проверенную версию "+ToolInstaller.KnownVersion(tool.Name);
       var adjust=new ContextMenu();
+      adjust.SetResourceReference(Control.BackgroundProperty,"HubCard");
+      adjust.SetResourceReference(Control.ForegroundProperty,"HubText");
+      adjust.SetResourceReference(Control.BorderBrushProperty,"HubBorder");
       var select=new MenuItem{Header=tool.Extension?"Выбрать папку View":"Выбрать файл…" };
       select.Click+=(a,b)=>SelectLocal(tool);adjust.Items.Add(select);
       var reset=new MenuItem{Header="Сбросить выбранный путь"};
       reset.Click+=(a,b)=>ForgetLocal(tool);adjust.Items.Add(reset);
+      if(tool.Available&&pin!=null){
+        var open=new MenuItem{Header=tool.Extension?"Настроить":"Открыть"};open.Click+=(a,b)=>Launch(tool);adjust.Items.Add(open);
+      }
       if(tool.Managed){
         var previous=ToolInstaller.PreviousTag(toolRoot,tool.Name);
-        if(previous!=null&&downloading!=tool.Name){
-          var rollback=Btn("Откатить",()=>RollbackTool(tool));
-          rollback.IsEnabled=installing==null;
-          rollback.ToolTip="Выбрать версию "+Catalog.Pretty(Catalog.Parse(previous))+"; текущее окно не закрывается";
-          System.Windows.Automation.AutomationProperties.SetName(rollback,"Откатить "+tool.Name);
-          actions.Children.Add(rollback);
+        if(previous!=null){
+          var rollback=new MenuItem{Header="Откатить до "+Catalog.Pretty(Catalog.Parse(previous)),IsEnabled=installing==null};
+          rollback.Click+=(a,b)=>RollbackTool(tool);adjust.Items.Add(rollback);
         }
         var remove=new MenuItem{Header="Удалить из Hub…"};
         remove.Click+=(a,b)=>RemoveTool(tool);adjust.Items.Add(remove);
-        var more=Btn("⋯",()=>{adjust.PlacementTarget=main;adjust.IsOpen=true;});
-        more.ToolTip="Действия с "+tool.Name;
-        System.Windows.Automation.AutomationProperties.SetName(more,"Действия с "+tool.Name);
-        actions.Children.Add(more);
-      }else main.ContextMenu=adjust;
-      if(tool.Extension)main.ToolTip="Показать шаги установки View для Brave, Chrome или Edge";
-      if(downloading==tool.Name)actions.Children.Add(Btn("Отменить",()=>{if(installing!=null)installing.Cancel();}));
-      else if(pin!=null){
-        var update=Btn("Обновить",async()=>await ShowUpdatePreview(tool.Name));
-        update.IsEnabled=installing==null;update.ToolTip="Что изменилось в "+Catalog.Pretty(pin)+" перед установкой";
-        actions.Children.Add(update);
-        var releases=new MenuItem{Header="Релизы на GitHub"};
+      }
+      if(tool.ReleasePage!=null){
+        var releases=new MenuItem{Header=newer&&pin==null?"Что нового на GitHub":"Релизы на GitHub"};
         releases.Click+=(a,b)=>OpenUrl(tool.ReleasePage);adjust.Items.Add(releases);
       }
-      else if(tool.ReleasePage!=null)actions.Children.Add(Btn(newer?"Что нового":"Релизы",()=>OpenUrl(tool.ReleasePage)));
-      foreach(Button button in actions.Children)button.MinWidth=Object.Equals(button.Content,"⋯")?30:84;
-      main.MinWidth=100;actions.Children.Add(main);
-      Grid.SetColumn(actions,wideCards?2:1);Grid.SetRow(actions,wideCards?0:1);row.Children.Add(actions);
-      var text=new StackPanel{Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
-      text.Children.Add(Text(tool.Name+" · "+tool.Subtitle,14,"HubText",true));
-
-      var badge=pin!=null?"проверено: "+Catalog.Pretty(pin):null;
-      if(hasStatus){
-        var release=Catalog.ReleaseStatus(tool,latest);
-        if(Catalog.AvailableUpdate(tool,latest)&&(pin==null||latest>pin))
-          release+=" · "+(tool.Managed?"ожидает проверенного пакета":"обновляется отдельно");
-        if(badge==null)badge=release;
-        else if(!Catalog.AvailableUpdate(tool,latest)||latest!=pin)badge+=" · GitHub: "+release;
+      var badge=pin!=null?"Есть обновление":newer?"Есть новая версия":tool.Available?"Установлено":null;
+      var tooltip=(tool.VersionLabel??String.Empty).Trim();
+      if(pin!=null)tooltip+=" · Проверенная версия "+Catalog.Pretty(pin);
+      if(hasStatus)tooltip+=" · "+Catalog.ReleaseStatus(tool,latest);
+      if(!active&&!String.IsNullOrEmpty(badge)&&wideCards){
+        var badgeText=Text(badge,10,"HubDim",true);badgeText.Margin=new Thickness(0);badgeText.TextWrapping=TextWrapping.NoWrap;
+        var chip=Frame(badgeText,new Thickness(6,2,6,2));chip.Margin=new Thickness(0,0,2,0);
+        chip.ToolTip=tooltip;chip.VerticalAlignment=VerticalAlignment.Center;
+        if(newer)chip.SetResourceReference(Border.BackgroundProperty,"HubSelected");
+        actions.Children.Add(chip);
       }
-      var detail=Text(downloading==tool.Name?downloadStatus:badge!=null?tool.VersionLabel+"  ·  "+badge:tool.VersionLabel,12,newer?"HubAccent":"HubDim",false);
-      if(downloading==tool.Name)downloadText=detail;
-      text.Children.Add(detail);
-      Grid.SetColumn(text,1);row.Children.Add(text);
-      var card=Frame(row,new Thickness(13,9,12,9));card.Tag=tool.Name;list.Children.Add(card);
+      actions.Children.Add(main);row.ContextMenu=adjust;main.ContextMenu=adjust;
+      if(tool.Managed){
+        var more=Btn("⋯",()=>{adjust.PlacementTarget=main;adjust.IsOpen=true;});
+        more.MinHeight=29;more.Width=23;more.Padding=new Thickness(1);more.Margin=new Thickness(3,2,0,2);
+        more.BorderBrush=Brushes.Transparent;more.Background=Brushes.Transparent;more.ToolTip="Действия с "+tool.Name;
+        System.Windows.Automation.AutomationProperties.SetName(more,"Действия с "+tool.Name);
+        actions.Children.Add(more);
+      }
+      Grid.SetColumn(actions,2);row.Children.Add(actions);
+      var info=new StackPanel{Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center,ToolTip=tooltip};
+      var appName=Text(tool.Name,13,"HubText",true);appName.Margin=new Thickness(0);info.Children.Add(appName);
+      var detail=Text(active?downloadStatus:tool.Subtitle,11,"HubDim",false);
+      detail.TextWrapping=TextWrapping.NoWrap;detail.TextTrimming=TextTrimming.CharacterEllipsis;
+      detail.Margin=new Thickness(0,1,0,0);
+      if(active)downloadText=detail;
+      info.Children.Add(detail);
+      Grid.SetColumn(info,1);row.Children.Add(info);
+      var card=new Border{Child=row,Tag=tool.Name,BorderThickness=new Thickness(0,list.Children.Count==0?0:1,0,0)};
+      card.SetResourceReference(Border.BorderBrushProperty,"HubBorder");list.Children.Add(card);
     }
     int visibleCount=list.Children.Count;
-    catalogCount.Text=(wideCards?"Показано ":"")+visibleCount+" из "+entries.Length;
     RenderExternal(mode,q);
     if(visibleCount==0&&externalList.Visibility!=Visibility.Visible)list.Children.Add(Text(EmptyMessage(mode,q),14,"HubDim",false));
   }
@@ -739,7 +853,7 @@ sealed class MainPanel : Window {
   }
   string[] VisibleCards(){return list.Children.OfType<Border>().Select(x=>x.Tag as string).ToArray();}
   void AssertCards(params string[] names){
-    if(!VisibleCards().SequenceEqual(names)||catalogCount.Text!="Показано "+names.Length+" из "+tools.Length)
+    if(!VisibleCards().SequenceEqual(names))
       throw new Exception("Filter selection "+filter.SelectedIndex+": got "+String.Join(",",VisibleCards()));
   }
   void VerifyFilters(string dir){
@@ -764,14 +878,14 @@ sealed class MainPanel : Window {
          !blink.Managed||blink.Version!=new Version(9,1,1,0)||PinnedUpdate(blink)!=Catalog.Parse(ToolInstaller.KnownVersion("Blink")))
         throw new Exception("Read old managed package and version");
       checkedVersions["Slot"]=new Version(1,3,36,0);
-      Render();AssertCards("Slot","Sync","Link","View","Blink","Mix");
-      filter.SelectedIndex=(int)CatalogFilter.Local;AssertCards("View","Blink");
+      Render();AssertCards("Slot","Sync","Link","Blink","Mix","View");
+      filter.SelectedIndex=(int)CatalogFilter.Local;AssertCards("Blink","View");
       filter.SelectedIndex=(int)CatalogFilter.Download;AssertCards("Slot","Sync","Link","Mix");
       search.Text="браузера";AssertCards();
       downloading="View";downloadStatus="Проверяю пакет…";Render();AssertCards("View");
       if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download must remain easy to cancel");
       downloading=null;search.Clear();AssertCards("Slot","Sync","Link","Mix");
-      filter.SelectedIndex=(int)CatalogFilter.Updates;AssertCards("View","Blink");
+      filter.SelectedIndex=(int)CatalogFilter.Updates;AssertCards("Blink","View");
       search.Text="браузера";AssertCards("View");
       search.Clear();
       var currentView=ToolInstaller.KnownVersion("View"); var newest=Path.Combine(profile,"tools","View","v"+currentView,@"extension\manifest.json");
@@ -788,13 +902,13 @@ sealed class MainPanel : Window {
       tools=ReadCatalog(profile,missing,missing,missing);
       if(tools.Single(x=>x.Name=="View").Managed)throw new Exception("User-selected path marked Hub-managed");
       Render();AssertCards("Blink");
-      checkedVersions["View"]=new Version(0,1,3,0);Render();AssertCards("View","Blink");
-      filter.ApplyTemplate();
-      if(filter.Template.FindName("OpenToggle",filter)==null)throw new Exception("Filter picker template");
+      checkedVersions["View"]=new Version(0,1,3,0);Render();AssertCards("Blink","View");
+      filters[(int)CatalogFilter.All].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if(filter.SelectedIndex!=(int)CatalogFilter.All)throw new Exception("Filter button did not select All");
       foreach(var width in new[]{320,790}){
         wideCards=width>=560;Render();
         body.Measure(new Size(width,1200));body.Arrange(new Rect(0,0,width,body.DesiredSize.Height));
-        if(filter.ActualWidth<150||filter.ActualWidth>width||search.ActualWidth<90)throw new Exception("Responsive filter");
+        if(filters.Any(b=>b.ActualWidth<20||b.ActualWidth>width)||search.ActualWidth<90)throw new Exception("Responsive filter");
       }
     }finally{
       downloading=null;checkedVersions.Clear();tools=saved;search.Clear();
@@ -898,6 +1012,60 @@ sealed class MainPanel : Window {
       if(fixture.recovery.Children.Count!=0)throw new Exception("Cannot roll back without a safe previous version");
     }finally{fixture.Close();}
   }
+  static void CaptureCatalog(MainPanel panel,string file,int width,int height){
+    panel.wideCards=width>=560;
+    panel.Render();
+    var rootVisual=(FrameworkElement)panel.Content;
+    rootVisual.Measure(new Size(width,height));rootVisual.Arrange(new Rect(0,0,width,height));rootVisual.UpdateLayout();
+    if(panel.check.ActualWidth<70||panel.search.ActualWidth<90)throw new Exception("Main actions disappeared in responsive layout");
+    var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+    image.Render(rootVisual);
+    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+    using(var output=File.Create(file))png.Save(output);
+  }
+  static void IllustrativeCatalog(MainPanel fixture){
+    foreach(var item in fixture.tools.Where(t=>t.Name=="Slot"||t.Name=="Sync"||t.Name=="Link"||t.Name=="Mix")){
+      item.Target=Assembly.GetExecutingAssembly().Location;
+      item.VersionLabel="Установлено (только визуальная проверка)";
+      item.Version=Catalog.Parse(ToolInstaller.KnownVersion(item.Name));
+      if(item.Name=="Link"){item.Managed=true;item.Version=new Version(0,1,6,0);}
+    }
+  }
+  static void VerifyAppearance(string output){
+    var folder=Path.Combine(output,"appearance-fixture-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder,".hub-no-auto-update"),"preserve");
+    File.WriteAllText(Path.Combine(folder,"tools-auto-enabled"),"preserve");
+    var fixture=new MainPanel(folder,true,true);
+    try{
+      if(fixture.lightTheme||fixture.themePicker.SelectedIndex!=0||ReadLightTheme(folder))throw new Exception("Dark theme is not the default");
+      IllustrativeCatalog(fixture);
+      fixture.notice.Text="Версии проверены";
+      CaptureCatalog(fixture,Path.Combine(output,"hub-theme-dark.png"),692,590);
+      fixture.settingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if(fixture.settings.Visibility!=Visibility.Visible)throw new Exception("Settings are inaccessible");
+      fixture.themePicker.SelectedIndex=1;
+      if(!fixture.lightTheme||!ReadLightTheme(folder)||
+        ((SolidColorBrush)fixture.Resources["HubWindow"]).Color!=Color.FromRgb(245,246,247))
+        throw new Exception("Light theme did not update or persist");
+      if(File.ReadAllText(Path.Combine(folder,".hub-no-auto-update"))!="preserve"||File.ReadAllText(Path.Combine(folder,"tools-auto-enabled"))!="preserve")
+        throw new Exception("Theme overwrote update preferences");
+      var reopened=new MainPanel(folder,true,true);
+      try{
+        if(!reopened.lightTheme||reopened.themePicker.SelectedIndex!=1)throw new Exception("New window did not restore light theme");
+        IllustrativeCatalog(reopened);
+        reopened.notice.Text="Версии проверены";
+        CaptureCatalog(reopened,Path.Combine(output,"hub-theme-light.png"),692,590);
+        CaptureCatalog(reopened,Path.Combine(output,"hub-theme-narrow-light.png"),320,475);
+        reopened.settingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CaptureCatalog(reopened,Path.Combine(output,"hub-theme-settings.png"),692,590);
+        reopened.themePicker.SelectedIndex=0;
+        if(reopened.lightTheme||ReadLightTheme(folder))throw new Exception("Dark theme was not restored");
+        reopened.settingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CaptureCatalog(reopened,Path.Combine(output,"hub-theme-narrow-dark.png"),320,475);
+      }finally{reopened.Close();}
+    }finally{fixture.Close();}
+  }
   public void Verify(string directory){
     VerifyUpdateUX(directory);
     if(tools.Length!=6||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink","Mix"}))throw new Exception("Catalog");
@@ -943,6 +1111,7 @@ sealed class MainPanel : Window {
     filter.SelectedIndex=(int)CatalogFilter.All;
     search.Clear();
     VerifyFilters(directory);
+    VerifyAppearance(directory);
     VerifyManaged(directory);
     var mixProfile=Path.Combine(directory,"mix-fixture-"+Guid.NewGuid().ToString("N"));
     var mixFolder=Path.Combine(mixProfile,"tools","Mix","v"+ToolInstaller.KnownVersion("Mix"));
@@ -978,6 +1147,6 @@ sealed class MainPanel : Window {
     cardsBitmap.Render(shell);
     var cardsPng=new PngBitmapEncoder();cardsPng.Frames.Add(BitmapFrame.Create(cardsBitmap));
     using(var file=File.Create(Path.Combine(directory,"hub-project-icons.png")))cardsPng.Save(file);
-    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: exact official notes preview, manual acknowledgment, failure recovery button, six original project icons, six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
+    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: exact official notes preview, manual acknowledgment, failure recovery button, six original project icons, six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, compact WPF layout and light/dark theme persistence at 320/692/790px.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
   }
 }
