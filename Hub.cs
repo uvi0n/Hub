@@ -625,8 +625,9 @@ sealed class MainPanel : Window {
     var q=Catalog.Terms(search.Text);
     var mode=(CatalogFilter)Math.Max(0,filter.SelectedIndex);
     var entries=tools??new ToolEntry[0];
-    updateAll.IsEnabled=installing==null&&UpdateQueue(entries,null).Length>0;
-    updateAll.Visibility=updateAll.IsEnabled?Visibility.Visible:Visibility.Collapsed;
+    var updateCount=UpdateQueue(entries,null).Length;
+    updateAll.IsEnabled=installing==null&&updateCount>0;
+    updateAll.Visibility=updateCount>1?Visibility.Visible:Visibility.Collapsed;
     for(int i=0;i<filters.Length;i++){
       if(i==(int)mode)filters[i].SetResourceReference(Button.BackgroundProperty,"HubSelected");
       else filters[i].SetResourceReference(Button.BackgroundProperty,"HubButtonBg");
