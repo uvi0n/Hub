@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -18,12 +18,12 @@ sealed class Package {
 static class ToolInstaller {
   const int MiB=1024*1024;
   static readonly Package[] packages={
-    new Package("Slot","v1.3.48","Slot.exe","c320a101aa69ed8e0fc40d469123b7489a1b41d43d6df68d201d6f37be9bd676","Slot.exe",4*MiB,false),
-    new Package("Sync","v0.1.7","Sync-Windows-x64.zip","586ba7177b4e15448b61368dc52badcf96199479219b0b0c58a89fb1ad4cd8e4","Sync.exe",1*MiB,true),
-    new Package("Link","v0.1.8","Link-Windows-x64.zip","b92b3c570acb717f34b26a86a079fac7932327cd592ff9987114a288710f9838","Link.exe",1*MiB,true),
-    new Package("View","v0.1.6","View-Chrome-Edge.zip","9ef65600bb4bc93b23bd56edb2161ac6d149fc4a23954f55bc3d67a6e7402a8f",@"extension\manifest.json",1*MiB,true),
-    new Package("Blink","v9.1.3","Blink-Windows-x64.zip","b8e2c60380898af46720df7486e8f32d5ab3b37579b87b7ca1c5e845dc6c7deb",@"Blink\Blink.exe",30*MiB,true),
-    new Package("Mix","v0.1.7","Mix-win-x64.zip","5f4cc47b13a02e7e36cacaaa3db6a0a553eee057ff35a3cd2d55efb13471ec21","Mix.Launcher.exe",4*MiB,true)
+    new Package("Slot","v1.3.49","Slot.exe","35f6aba33735996e0a88dcf5940e74aa9202c2103759de319c38ba032c9cdfbf","Slot.exe",4*MiB,false),
+    new Package("Sync","v0.1.8","Sync-Windows-x64.zip","f732dd8f6ee75d863e6ee01389dec96734494ffa60c80f0762c6dfadc4629d4a","Sync.exe",1*MiB,true),
+    new Package("Link","v0.1.9","Link-Windows-x64.zip","cc2fd40ec1d4546a1d6c19615f0ad7038579b86f20c265346851abc8d28d89e0","Link.exe",1*MiB,true),
+    new Package("View","v0.2.4","View-Chrome-Edge.zip","e77742fc995c113616b44e6bb8d807e6a51e4f47ec473b7acd71bf2d7bdd6f60",@"extension\manifest.json",1*MiB,true),
+    new Package("Blink","v9.1.4","Blink-Windows-x64.zip","ac0fee7bb8d98dd100a440aeb084e27b5dbe0ede9e34deb2928fc485aeeb8b09",@"Blink\Blink.exe",30*MiB,true),
+    new Package("Mix","v0.1.16","Mix-win-x64.zip","b847f97b8f27af49c353a0822d73a97715d5e440cbd0dab2e349bc0b43d1b243","Mix.Launcher.exe",4*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}
@@ -147,9 +147,9 @@ static class ToolInstaller {
     }
   }
   static string[] Prior(string name){
-    return name=="Link"?new[]{"v0.1.7","v0.1.6","v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.6","v0.1.5","v0.1.4"}:
-           name=="View"?new[]{"v0.1.3","v0.1.2"}:name=="Blink"?new[]{"v9.1.2","v9.1.1"}:
-           name=="Slot"?new[]{"v1.3.45","v1.3.35"}:name=="Mix"?new[]{"v0.1.6"}:new string[0];
+    return name=="Link"?new[]{"v0.1.8","v0.1.7","v0.1.6","v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.7","v0.1.6","v0.1.5","v0.1.4"}:
+           name=="View"?new[]{"v0.1.6","v0.1.3","v0.1.2"}:name=="Blink"?new[]{"v9.1.3","v9.1.2","v9.1.1"}:
+           name=="Slot"?new[]{"v1.3.48","v1.3.45","v1.3.35"}:name=="Mix"?new[]{"v0.1.7","v0.1.6"}:new string[0];
   }
   static string[] Tags(Package p){return new[]{p.Tag}.Concat(Prior(p.Name)).Distinct(StringComparer.Ordinal).ToArray();}
   public static bool OwnsEntryPath(string root,string name,string path){

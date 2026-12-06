@@ -770,7 +770,9 @@ sealed class MainPanel : Window {
         Process.Start(new ProcessStartInfo(candidate.Target){UseShellExecute=true});
       }catch{viewHint.Text="Не удалось открыть папку View. Обнови список.";}
     }));
+    actions.Children.Add(Btn("Нативный режим Windows",()=>OpenUrl("https://github.com/uvi0n/View/releases/tag/v"+ToolInstaller.KnownVersion("View"))));
     actions.Children.Add(Btn("Готово",()=>viewGuide.Visibility=Visibility.Collapsed));
+    p.Children.Add(Text("Hub ставит только файлы расширения. Для Windows-компаньона скачай отдельный архив View-Desktop-Windows.zip из релиза и следуй его инструкции.",12,"HubDim",false));
     p.Children.Add(actions);
     StyleText(viewHint,12,"HubDim",false);p.Children.Add(viewHint);
     var guide=Frame(p,new Thickness(14,10,14,12));guide.Visibility=Visibility.Collapsed;return guide;
