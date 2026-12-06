@@ -42,6 +42,7 @@ static class Catalog {
     {"Link","линк linc anydesk энидеск удалёнка удаленка дистанционно помощь управление"},
     {"View","вью float ютуб ютьюб youtube дота dota видео браузер pip picture картинка поверх окно"},
     {"Blink","блинк файлы передача обмен file файл поделиться share отправка"},
+    {"Preset","steam counter strike counter-strike дота кс2 конфиг пресет"},
     {"Mix","микс микшер звук громкость volume audio spotify спотифай дискорд discord наушники"}
   };
   static readonly char[] Separators={' ', '\t', '\r', '\n', ',', ';', '/', '\\'};
@@ -127,7 +128,8 @@ static class Catalog {
       new ToolEntry("View","Видео из браузера поверх окон","▷","#C1ADF7","View",true),
       new ToolEntry("Blink","Локальный инструмент Blink","◈","#FFD497","Blink"),
       new ToolEntry("Mix","Громкость по приложениям","♫","#80E0D0","Mix"),
-      new ToolEntry("Space","Место на диске и безопасная очистка","○","#A6D9CD","Space")
+      new ToolEntry("Space","Место на диске и безопасная очистка","○","#A6D9CD","Space"),
+      new ToolEntry("Preset","Профили настроек Dota 2 и CS2","○","#C1ADF7","Preset")
     };
     a[0].Target=First(Path.Combine(local,@"Programs\Slot\Slot.exe"));
     a[1].Target=First(Path.Combine(docs,@"Sync\Sync.exe"));
@@ -232,7 +234,7 @@ static class Catalog {
     return LatestFrom(FetchRelease(repo,"latest",cancel));
   }
   static string FetchRelease(string repo,string suffix,CancellationToken cancel){
-    if(repo!="Slot"&&repo!="Sync"&&repo!="Link"&&repo!="View"&&repo!="Blink"&&repo!="Mix"&&repo!="Space")return null;
+    if(repo!="Slot"&&repo!="Sync"&&repo!="Link"&&repo!="View"&&repo!="Blink"&&repo!="Mix"&&repo!="Space"&&repo!="Preset")return null;
     cancel.ThrowIfCancellationRequested();
     var req=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/uvi0n/"+repo+"/releases/"+suffix);
     req.AllowAutoRedirect=false;req.Timeout=6000;req.ReadWriteTimeout=6000;req.UserAgent="uvi0n-Hub";

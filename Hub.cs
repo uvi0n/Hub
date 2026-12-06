@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.15.0")]
-[assembly: AssemblyFileVersion("0.1.15.0")]
+[assembly: AssemblyVersion("0.1.16.0")]
+[assembly: AssemblyFileVersion("0.1.16.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -44,7 +44,7 @@ static class HubApp {
       string dir=args[1];
       try{
         Directory.CreateDirectory(dir);
-        foreach(var name in new[]{"Slot","Sync","Link","View","Blink","Mix","Space"}){
+        foreach(var name in new[]{"Slot","Sync","Link","View","Blink","Mix","Space","Preset"}){
           string installed=ToolInstaller.Install(dir,name,CancellationToken.None);
           if(installed!=ToolInstaller.Installed(dir,name))throw new IOException(name+" not installed");
           if(installed!=ToolInstaller.Install(dir,name,CancellationToken.None))throw new IOException(name+" installed twice");
@@ -53,7 +53,7 @@ static class HubApp {
           bool rejected=false;try{ToolInstaller.EntryPath(dir,name);}catch(IOException){rejected=true;}
           if(!rejected)throw new IOException("Unsafe zip entry accepted.");
         }
-        File.WriteAllText(Path.Combine(dir,"installer-test.txt"),"PASS: seven official downloads, pinned hashes, safe extraction, retry, and traversal guards.");
+        File.WriteAllText(Path.Combine(dir,"installer-test.txt"),"PASS: eight official downloads, pinned hashes, safe extraction, retry, and traversal guards.");
         return 0;
       }catch(Exception e){File.WriteAllText(Path.Combine(dir,"installer-test.txt"),e.ToString());return 2;}
     }
@@ -103,7 +103,7 @@ sealed class MainPanel : Window {
   static readonly IDictionary<string,BitmapSource> CardIcons=LoadCardIcons();
   static IDictionary<string,BitmapSource> LoadCardIcons(){
     var result=new Dictionary<string,BitmapSource>(StringComparer.Ordinal);
-    foreach(var filename in new[]{"Slot.png","Sync.ico","Link.ico","View.png","Blink.ico","Mix.png","Space.ico"}){
+    foreach(var filename in new[]{"Slot.png","Sync.ico","Link.ico","View.png","Blink.ico","Mix.png","Space.ico","Preset.png"}){
       using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.AppIcon."+filename)){
         if(stream==null)throw new IOException("Missing embedded project icon: "+filename);
         var decoder=BitmapDecoder.Create(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
@@ -632,7 +632,7 @@ sealed class MainPanel : Window {
       if(i==(int)mode)filters[i].SetResourceReference(Button.BackgroundProperty,"HubSelected");
       else filters[i].SetResourceReference(Button.BackgroundProperty,"HubButtonBg");
     }
-    var visualOrder=new[]{"Slot","Sync","Link","Blink","Mix","View","Space"};
+    var visualOrder=new[]{"Slot","Sync","Link","Blink","Mix","View","Space","Preset"};
     foreach(var tool in entries.OrderBy(t=>Array.IndexOf(visualOrder,t.Name))){
       Version latest;bool hasStatus=checkedVersions.TryGetValue(tool.Name,out latest);
       Version pin=PinnedUpdate(tool);
@@ -881,13 +881,13 @@ sealed class MainPanel : Window {
          !blink.Managed||blink.Version!=new Version(9,1,1,0)||PinnedUpdate(blink)!=Catalog.Parse(ToolInstaller.KnownVersion("Blink")))
         throw new Exception("Read old managed package and version");
       checkedVersions["Slot"]=new Version(1,3,36,0);
-      Render();AssertCards("Slot","Sync","Link","Blink","Mix","View","Space");
+      Render();AssertCards("Slot","Sync","Link","Blink","Mix","View","Space","Preset");
       filter.SelectedIndex=(int)CatalogFilter.Local;AssertCards("Blink","View");
-      filter.SelectedIndex=(int)CatalogFilter.Download;AssertCards("Slot","Sync","Link","Mix","Space");
+      filter.SelectedIndex=(int)CatalogFilter.Download;AssertCards("Slot","Sync","Link","Mix","Space","Preset");
       search.Text="браузера";AssertCards();
       downloading="View";downloadStatus="Проверяю пакет…";Render();AssertCards("View");
       if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download must remain easy to cancel");
-      downloading=null;search.Clear();AssertCards("Slot","Sync","Link","Mix","Space");
+      downloading=null;search.Clear();AssertCards("Slot","Sync","Link","Mix","Space","Preset");
       filter.SelectedIndex=(int)CatalogFilter.Updates;AssertCards("Blink","View");
       search.Text="браузера";AssertCards("View");
       search.Clear();
@@ -1073,17 +1073,17 @@ sealed class MainPanel : Window {
     VerifyUpdateUX(directory);
     var chrome=WindowChrome.GetWindowChrome(this);
     if(chrome==null||chrome.ResizeBorderThickness!=new Thickness(12)||chrome.CaptionHeight!=40)throw new Exception("Resize hit area or caption");
-    if(tools.Length!=7||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink","Mix","Space"}))throw new Exception("Catalog");
+    if(tools.Length!=8||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink","Mix","Space","Preset"}))throw new Exception("Catalog");
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
     if(HubUpdate.ExactRelease(new Version(0,1,7,0))!="https://github.com/uvi0n/Hub/releases/download/v0.1.7/"||HubUpdate.ExactRelease(new Version(0,1,7,8))!=null)throw new Exception("Exact update URLs");
-    if(list.Children.Count!=7||Icon==null)throw new Exception("Cards or embedded logo");
+    if(list.Children.Count!=8||Icon==null)throw new Exception("Cards or embedded logo");
     foreach(var card in list.Children.OfType<Border>()){
       var tile=((Grid)card.Child).Children.OfType<Border>().Single();
       var appImage=tile.Child as Image;
       if(appImage==null||appImage.Source!=CardIcons[(string)card.Tag]||!CardIcons[(string)card.Tag].IsFrozen)
         throw new Exception("Original project icon is not decoded for "+card.Tag);
     }
-    if(CardIcons.Values.Distinct().Count()!=7)throw new Exception("Project icon was reused");
+    if(CardIcons.Values.Distinct().Count()!=8)throw new Exception("Project icon was reused");
     downloading="Sync";downloadStatus="Проверяю пакет…";Render();
     if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download progress row");
     downloading=null;Render();
@@ -1094,8 +1094,8 @@ sealed class MainPanel : Window {
       if(viewGuide.ActualWidth>width||search.ActualWidth<90)throw new Exception("Responsive View guide");
     }
     search.Text="браузера";if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search");
-    search.Clear();if(list.Children.Count!=7)throw new Exception("Search clear");
-    foreach(var test in new[]{"АйФоН","ютуб DOTA","виджеты обои","удалёнка anydesk","громкость наушники","Space","очистка диске"}){
+    search.Clear();if(list.Children.Count!=8)throw new Exception("Search clear");
+    foreach(var test in new[]{"АйФоН","ютуб DOTA","виджеты обои","удалёнка anydesk","громкость наушники","Space","очистка диске","dota 2 steam"}){
       search.Text=test;if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search alias "+test);
     }
     search.Text="фывапрол";if(list.Children.Count!=1||!(list.Children[0] is TextBlock))throw new Exception("No matches");
@@ -1152,6 +1152,6 @@ sealed class MainPanel : Window {
     cardsBitmap.Render(shell);
     var cardsPng=new PngBitmapEncoder();cardsPng.Frames.Add(BitmapFrame.Create(cardsBitmap));
     using(var file=File.Create(Path.Combine(directory,"hub-project-icons.png")))cardsPng.Save(file);
-    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: exact official notes preview, manual acknowledgment, failure recovery button, six original project icons, six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, compact WPF layout and light/dark theme persistence at 320/692/790px.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
+    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: exact official notes preview, manual acknowledgment, failure recovery button, original project icons, installable tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, compact WPF layout and light/dark theme persistence at 320/692/790px.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
   }
 }
