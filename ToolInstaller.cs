@@ -105,6 +105,7 @@ static class ToolInstaller {
     }
   }
   public static string Install(string root,string name,CancellationToken cancel,IProgress<string> progress=null){
+    cancel.ThrowIfCancellationRequested();
     var p=Find(name);if(p==null)throw new ArgumentException("Нет проверенного источника.");
     if(!RealDir(root))throw new IOException("Недопустимая папка Hub.");
     string home=Path.Combine(root,"tools"), app=Path.Combine(home,name), final=DirectoryFor(root,p);
@@ -119,11 +120,13 @@ static class ToolInstaller {
       if(progress!=null)progress.Report("Скачиваю…");
       Download(p,package,cancel);
       if(progress!=null)progress.Report("Проверяю пакет…");
+      cancel.ThrowIfCancellationRequested();
       using(var input=File.OpenRead(package))using(var sha=SHA256.Create()){
         string hash=BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
         if(hash!=p.Sha)throw new IOException("Контрольная сумма пакета не совпала. Ничего не установлено.");
       }
       if(progress!=null)progress.Report("Сохраняю файлы…");
+      cancel.ThrowIfCancellationRequested();
       if(p.Zip)Extract(package,files,cancel);
       else File.Move(package,Path.Combine(files,p.Entry));
       if(!File.Exists(Path.Combine(files,p.Entry)))throw new IOException("В пакете не найдено приложение.");

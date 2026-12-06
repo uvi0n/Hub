@@ -17,9 +17,14 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.3.0")]
-[assembly: AssemblyFileVersion("0.1.3.0")]
+[assembly: AssemblyVersion("0.1.4.0")]
+[assembly: AssemblyFileVersion("0.1.4.0")]
 
+sealed class InlineProgress : IProgress<string> {
+  readonly Action<string> action;
+  public InlineProgress(Action<string> action){this.action=action;}
+  public void Report(string value){action(value);}
+}
 static class HubApp {
   [STAThread] static int Main(string[] args) {
     ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
@@ -51,6 +56,32 @@ static class HubApp {
         return 0;
       }catch(Exception e){File.WriteAllText(Path.Combine(dir,"installer-test.txt"),e.ToString());return 2;}
     }
+
+    if(args.Length==2&&args[0]=="--installer-cancel-test"){
+      string dir=args[1];Directory.CreateDirectory(dir);
+      try{
+        using(var token=new CancellationTokenSource()){
+          token.Cancel();
+          try{ToolInstaller.Install(dir,"View",token.Token);throw new IOException("Cancellation was ignored");}catch(OperationCanceledException){}
+          if(Directory.Exists(Path.Combine(dir,"tools")))throw new IOException("Pre-cancel wrote to disk");
+        }
+        foreach(var phase in new[]{"Проверяю пакет…","Сохраняю файлы…"}){
+          using(var token=new CancellationTokenSource()){
+            try{
+              ToolInstaller.Install(dir,"View",token.Token,new InlineProgress(s=>{if(s==phase)token.Cancel();}));
+              throw new IOException("Cancellation was ignored at "+phase);
+            }catch(OperationCanceledException){}
+            var container=Path.Combine(dir,"tools","View");
+            if(Directory.Exists(container)&&Directory.EnumerateFileSystemEntries(container).Any())throw new IOException("Cancelled View left files");
+            if(ToolInstaller.Installed(dir,"View")!=null)throw new IOException("Cancelled file marked installed");
+          }
+        }
+        if(ToolInstaller.Install(dir,"Link",CancellationToken.None)!=ToolInstaller.Installed(dir,"Link"))throw new IOException("Another tool did not install after cancellation");
+        File.WriteAllText(Path.Combine(dir,"cancel-test.txt"),"PASS: cancelled before download, after download, before extraction, and installed a different tool after cancellation.");
+        return 0;
+      }catch(Exception e){File.WriteAllText(Path.Combine(dir,"cancel-test.txt"),e.ToString());return 2;}
+    }
+
     if(args.Length==2&&args[0]=="--self-test"){
       try{var panel=new MainPanel(root,true);panel.Verify(args[1]);panel.Close();return 0;}
       catch(Exception e){File.WriteAllText(Path.Combine(args[1],"failure.txt"),e.ToString());return 2;}
@@ -121,7 +152,7 @@ sealed class MainPanel : Window {
     searchGroup.Children.Add(prompt);
     search.TextChanged+=(a,b)=>prompt.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     controls.Children.Add(searchGroup);body.Children.Add(controls);
-    body.Children.Add(list);
+    body.Children.Add(list);viewGuide=MakeViewGuide();body.Children.Add(viewGuide);
 
     var update=new StackPanel();
     update.Children.Add(Text("Обновления",17,"HubText",true));
@@ -185,7 +216,11 @@ sealed class MainPanel : Window {
       await Task.Run(()=>ToolInstaller.Install(root,entry.Name,c.Token,progress),c.Token);
       if(!closing&&!c.IsCancellationRequested){
         LoadCatalog();
-        notice.Text=entry.Extension?"View скачан. Нажми «Папка» и загрузи её в Chrome или Edge.":entry.Name+" готов. Нажми «Открыть».";
+        notice.Text=entry.Extension?"View скачан. Осталось подключить его в браузере.":entry.Name+" готов. Нажми «Открыть».";
+        if(entry.Extension){
+          var view=tools.FirstOrDefault(t=>t.Extension);
+          if(view!=null&&view.Available)OpenViewGuide(view.Target,true);
+        }
       }
     }catch(Exception e){if(!closing)notice.Text=c.IsCancellationRequested?"Загрузка отменена; установленные приложения не изменились.":"Не удалось установить "+entry.Name+": "+e.Message;}
     finally{installing=null;downloading=null;downloadText=null;c.Dispose();if(!closing)Render();}
@@ -226,7 +261,7 @@ sealed class MainPanel : Window {
       tile.SetResourceReference(Border.BackgroundProperty,"HubButtonBg");
       DockPanel.SetDock(tile,Dock.Left);row.Children.Add(tile);
       var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-      var main=Btn(!tool.Available?"Скачать":tool.Extension?"Папка":"Открыть",async()=>{if(tool.Available)Launch(tool);else await InstallTool(tool);},true);
+      var main=Btn(!tool.Available?"Скачать":tool.Extension?"Настроить":"Открыть",async()=>{if(tool.Available)Launch(tool);else await InstallTool(tool);},true);
       if(!tool.Available){main.IsEnabled=installing==null;main.ToolTip="Скачать проверенную версию "+ToolInstaller.KnownVersion(tool.Name);}
       var adjust=new ContextMenu();
       var select=new MenuItem{Header=tool.Extension?"Выбрать папку View":"Выбрать файл…" };
@@ -234,7 +269,7 @@ sealed class MainPanel : Window {
       var reset=new MenuItem{Header="Сбросить выбранный путь"};
       reset.Click+=(a,b)=>ForgetLocal(tool);adjust.Items.Add(reset);
       main.ContextMenu=adjust;
-      if(tool.Extension)main.ToolTip="Загрузи эту папку в списке расширений Chrome или Edge";
+      if(tool.Extension)main.ToolTip="Показать шаги установки View для Chrome или Edge";
       if(downloading==tool.Name)actions.Children.Add(Btn("Отменить",()=>{if(installing!=null)installing.Cancel();}));
       else if(tool.ReleasePage!=null)actions.Children.Add(Btn("Релизы",()=>OpenUrl(tool.ReleasePage)));
       actions.Children.Add(main);DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
@@ -248,6 +283,45 @@ sealed class MainPanel : Window {
     }
     if(list.Children.Count==0)list.Children.Add(Text("Ничего не найдено.",14,"HubDim",false));
   }
+
+  readonly Border viewGuide;
+  readonly TextBox viewPath=new TextBox();
+  readonly TextBlock viewHint=new TextBlock();
+  Border MakeViewGuide(){
+    var p=new StackPanel();
+    p.Children.Add(Text("Настроить View",17,"HubText",true));
+    p.Children.Add(Text("1. Открой chrome://extensions или edge://extensions.",13,"HubDim",false));
+    p.Children.Add(Text("2. Включи режим разработчика и нажми «Загрузить распакованное расширение».",13,"HubDim",false));
+    p.Children.Add(Text("3. Выбери папку ниже. Открой видео и нажми Alt+Shift+P.",13,"HubDim",false));
+    viewPath.IsReadOnly=true;viewPath.Style=(Style)FindResource("HubInput");
+    viewPath.Margin=new Thickness(0,7,0,4);viewPath.Padding=new Thickness(8,6,8,6);
+    System.Windows.Automation.AutomationProperties.SetName(viewPath,"Путь к папке View");
+    p.Children.Add(viewPath);
+    var actions=new WrapPanel();
+    actions.Children.Add(Btn("Скопировать путь",()=>{
+      try{Clipboard.SetText(viewPath.Text);viewHint.Text="Путь скопирован.";}
+      catch(System.Runtime.InteropServices.ExternalException){viewHint.Text="Буфер занят: выдели путь и нажми Ctrl+C.";}
+    },true));
+    actions.Children.Add(Btn("Открыть папку",()=>{
+      LoadCatalog();var candidate=tools.FirstOrDefault(x=>x.Name=="View");
+      try{
+        if(candidate==null||!candidate.Available)throw new IOException();
+        Process.Start(new ProcessStartInfo(candidate.Target){UseShellExecute=true});
+      }catch{viewHint.Text="Не удалось открыть папку View. Обнови список.";}
+    }));
+    actions.Children.Add(Btn("Готово",()=>viewGuide.Visibility=Visibility.Collapsed));
+    p.Children.Add(actions);
+    StyleText(viewHint,12,"HubDim",false);p.Children.Add(viewHint);
+    var guide=Frame(p,new Thickness(14,10,14,12));guide.Visibility=Visibility.Collapsed;return guide;
+  }
+  void OpenViewGuide(string folder,bool scroll){
+    if(String.IsNullOrEmpty(folder))return;
+    viewPath.Text=folder;
+    viewHint.Text="Для Dota включи «Окно без рамки».";
+    viewGuide.Visibility=Visibility.Visible;
+    if(scroll){Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>viewGuide.BringIntoView()));}
+  }
+
   void OpenUrl(string uri){
     try{Process.Start(new ProcessStartInfo(uri){UseShellExecute=true});}
     catch{notice.Text="Не удалось открыть браузер.";}
@@ -256,10 +330,11 @@ sealed class MainPanel : Window {
     LoadCatalog();var safe=tools.FirstOrDefault(t=>t.Name==entry.Name);
     if(safe==null||!safe.Available){notice.Text="Приложение не найдено. Проверь папку установки.";LoadCatalog();Render();return;}
     try{
+      if(safe.Extension){OpenViewGuide(safe.Target,true);return;}
       var start=new ProcessStartInfo(safe.Target){UseShellExecute=true};
-      if(!safe.Extension)start.WorkingDirectory=Path.GetDirectoryName(safe.Target);
+      start.WorkingDirectory=Path.GetDirectoryName(safe.Target);
       Process.Start(start);
-      if(safe.Extension)notice.Text="View: выбери эту папку через «Загрузить распакованное расширение» в Chrome или Edge.";
+
     }catch{notice.Text="Не удалось открыть "+safe.Name+".";}
   }
   async Task CheckUpdates(bool manual){
@@ -294,6 +369,12 @@ sealed class MainPanel : Window {
     downloading="Sync";downloadStatus="Проверяю пакет…";Render();
     if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download progress row");
     downloading=null;Render();
+    OpenViewGuide(@"C:\Fixture\View\extension",false);
+    if(viewGuide.Visibility!=Visibility.Visible||viewPath.Text!=@"C:\Fixture\View\extension"||!viewPath.IsReadOnly)throw new Exception("View guide");
+    foreach(var width in new[]{460,790}){
+      body.Measure(new Size(width,1200));body.Arrange(new Rect(0,0,width,body.DesiredSize.Height));
+      if(viewGuide.ActualWidth>width||search.ActualWidth<90)throw new Exception("Responsive View guide");
+    }
     search.Text="браузера";if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search");
     search.Clear();if(list.Children.Count!=5)throw new Exception("Search clear");
     body.Measure(new Size(790,900));body.Arrange(new Rect(0,0,790,body.DesiredSize.Height));body.UpdateLayout();
