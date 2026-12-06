@@ -13,6 +13,7 @@ sealed class ToolEntry {
   public readonly bool Extension;
   public string Target, VersionLabel;
   public Version Version;
+  public bool Managed;
   public ToolEntry(string name,string subtitle,string glyph,string accent,string repo,bool extension=false){
     Name=name;Subtitle=subtitle;Glyph=glyph;Accent=accent;Repo=repo;Extension=extension;
   }
@@ -78,7 +79,7 @@ static class Catalog {
     try{return text==null?null:new JavaScriptSerializer {MaxJsonLength=65536, RecursionLimit=12}.Deserialize<Dictionary<string,object>>(text);}
     catch{return null;}
   }
-  static Version Parse(string label){
+  internal static Version Parse(string label){
     Version v;
     if(label!=null&&Version.TryParse(label.Trim().TrimStart('v','V'), out v)&&v.Build>=0)return new Version(v.Major,v.Minor,v.Build,Math.Max(0,v.Revision));
     return null;
@@ -144,6 +145,7 @@ static class Catalog {
         if(item.Name=="Slot"&&version==new Version(1,3,36,0))return false;
         item.Target=path;item.Version=version;
       }
+      item.Managed=false;
       item.VersionLabel=(item.Extension?"Файлы расширения":"На этом ПК")+(item.Version==null?"":" · "+Pretty(item.Version));
       return true;
     }catch{return false;}

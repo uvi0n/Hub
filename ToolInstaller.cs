@@ -19,23 +19,36 @@ static class ToolInstaller {
   const int MiB=1024*1024;
   static readonly Package[] packages={
     new Package("Slot","v1.3.35","Slot.exe","768ac7c8be803419a1c1a91ba71af83620bc89cdaa4e168edf71302c2f23343b","Slot.exe",4*MiB,false),
-    new Package("Sync","v0.1.4","Sync-Windows-x64.zip","9c041c212ecd3b893eb19ed49d8aaf9715992f4ca71ae9a5f1c261de7357f528","Sync.exe",1*MiB,true),
-    new Package("Link","v0.1.4","Link-Windows-x64.zip","c635d769dae1af83121a6a835b6ca8d246ccbdd4f7686a94c36898995aa3ac03","Link.exe",1*MiB,true),
-    new Package("View","v0.1.2","View-Chrome-Edge.zip","d62176f5aa89ae66f2ab41b041a38d1daa2a0be2908a5757472ab6e4d149eedd",@"extension\manifest.json",1*MiB,true),
-    new Package("Blink","v9.1.1","Blink-Windows-x64.zip","43a81e81be074bca64b066c2c8e49887cba88dcfca09ec355555eccce2201c90",@"Blink\Blink.exe",30*MiB,true)
+    new Package("Sync","v0.1.5","Sync-Windows-x64.zip","9670178eab7f1745191ba11a66ec092a33163ac4e6a8631127b0ec4f6ad3ce9f","Sync.exe",1*MiB,true),
+    new Package("Link","v0.1.5","Link-Windows-x64.zip","422e550ccc90b031549fa45df62251bd556d33fa5d2dc76d85fee174574245d2","Link.exe",1*MiB,true),
+    new Package("View","v0.1.3","View-Chrome-Edge.zip","735e9bcf890a8daf7cb57938c21e5972a31282ef950d5a21eaaee33d8688f9c5",@"extension\manifest.json",1*MiB,true),
+    new Package("Blink","v9.1.2","Blink-Windows-x64.zip","b0c946ef57a2d7d2a8688b6e5bac43b3a0b2721bb7d7facc6d0095ae035b1abb",@"Blink\Blink.exe",30*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}
   static string DirectoryFor(string root,Package p){return Path.Combine(root,"tools",p.Name,p.Tag);}
   public static string Installed(string root,string name){
-    var p=Find(name); if(p==null)return null;
-    string folder=DirectoryFor(root,p), candidate=Path.Combine(folder,p.Entry);
-    if(name=="Link"&&!Directory.Exists(folder)){
-      var previous=Path.Combine(root,"tools","Link","v0.1.3");
-      if(RealDir(previous)){folder=previous;candidate=Path.Combine(folder,p.Entry);}
+    string tag;return Installed(root,name,out tag);
+  }
+  public static string Installed(string root,string name,out string tag){
+    tag=null;
+    var p=Find(name);if(p==null)return null;
+    string current=InstalledAt(root,p,p.Tag);
+    if(current!=null){tag=p.Tag;return current;}
+    var previous=name=="Link"?new[]{"v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.4"}:
+                 name=="View"?new[]{"v0.1.2"}:name=="Blink"?new[]{"v9.1.1"}:new string[0];
+    foreach(var known in previous){
+      string older=InstalledAt(root,p,known);
+      if(older!=null){tag=known;return older;}
     }
-    if(!RealDir(Path.Combine(root,"tools"))||!RealDir(Path.GetDirectoryName(folder))||!RealDir(folder)||!RealDir(Path.GetDirectoryName(candidate)))return null;
-    return File.Exists(candidate)&&(File.GetAttributes(candidate)&FileAttributes.ReparsePoint)==0?candidate:null;
+    return null;
+  }
+  static string InstalledAt(string root,Package p,string tag){
+    string home=Path.Combine(root,"tools"), app=Path.Combine(home,p.Name), folder=Path.Combine(app,tag);
+    string candidate=Path.Combine(folder,p.Entry);
+    if(!RealDir(root)||!RealDir(home)||!RealDir(app)||!RealDir(folder)||!RealDir(Path.GetDirectoryName(candidate)))return null;
+    try{return File.Exists(candidate)&&(File.GetAttributes(candidate)&FileAttributes.ReparsePoint)==0?candidate:null;}
+    catch{return null;}
   }
   static bool RealDir(string p){try{return Directory.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)==0;}catch{return false;}}
   static void EnsureDir(string p){Directory.CreateDirectory(p);if(!RealDir(p))throw new IOException("Недопустимая папка установки.");}
@@ -110,7 +123,7 @@ static class ToolInstaller {
     if(!RealDir(root))throw new IOException("Недопустимая папка Hub.");
     string home=Path.Combine(root,"tools"), app=Path.Combine(home,name), final=DirectoryFor(root,p);
     EnsureDir(home);EnsureDir(app);
-    string already=Installed(root,name);
+    string already=InstalledAt(root,p,p.Tag);
     if(already!=null)return already;
     if(Directory.Exists(final))throw new IOException("Папка версии уже есть. Hub не перезаписывает её.");
     var stage=Path.Combine(app,".incoming-"+Guid.NewGuid().ToString("N"));
