@@ -17,8 +17,8 @@ using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.5.0")]
-[assembly: AssemblyFileVersion("0.1.5.0")]
+[assembly: AssemblyVersion("0.1.6.0")]
+[assembly: AssemblyFileVersion("0.1.6.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -110,7 +110,7 @@ sealed class MainPanel : Window {
   TextBlock downloadText;
   bool closing;
   ToolEntry[] tools;
-  readonly Dictionary<string,string> remoteStatus=new Dictionary<string,string>(StringComparer.Ordinal);
+  readonly Dictionary<string,Version> checkedVersions=new Dictionary<string,Version>(StringComparer.Ordinal);
   readonly string[] keys={"HubWindow","HubCard","HubInputBg","HubButtonBg","HubBorder","HubText","HubDim","HubAccent","HubOnAccent","HubStop","HubSelected","HubHover"};
   readonly string[] colors={"#0E1320","#171F30","#101725","#24314B","#2B3853","#EEF4FF","#A6B6D4","#ADC3FF","#111D39","#FFC0C8","#32446B","#18FFFFFF"};
 
@@ -147,9 +147,17 @@ sealed class MainPanel : Window {
     System.Windows.Automation.AutomationProperties.SetName(search,"Поиск приложений");
     var searchGroup=new Grid();
     searchGroup.Children.Add(search);
-    var prompt=Text("Найти приложение…",13,"HubDim",false);
+    var prompt=Text("Например: айфон, ютуб, виджеты",13,"HubDim",false);
     prompt.Margin=new Thickness(10,0,9,0);prompt.VerticalAlignment=VerticalAlignment.Center;prompt.IsHitTestVisible=false;
     searchGroup.Children.Add(prompt);
+    var clear=Btn("×",()=>{search.Clear();search.Focus();});
+    clear.HorizontalAlignment=HorizontalAlignment.Right;clear.VerticalAlignment=VerticalAlignment.Center;
+    clear.Padding=new Thickness(9,0,9,0);clear.MinHeight=25;clear.Margin=new Thickness(0,0,6,0);
+    clear.ToolTip="Очистить поиск · Esc";clear.Visibility=Visibility.Collapsed;
+    System.Windows.Automation.AutomationProperties.SetName(clear,"Очистить поиск");
+    search.Padding=new Thickness(9,7,40,7);
+    searchGroup.Children.Add(clear);
+    search.TextChanged+=(a,b)=>clear.Visibility=search.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
     search.TextChanged+=(a,b)=>prompt.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     controls.Children.Add(searchGroup);body.Children.Add(controls);
     body.Children.Add(list);viewGuide=MakeViewGuide();body.Children.Add(viewGuide);
@@ -252,9 +260,11 @@ sealed class MainPanel : Window {
   }
   void Render(){
     list.Children.Clear();downloadText=null;
-    var q=search.Text.Trim();
+    var q=Catalog.Terms(search.Text);
     foreach(var tool in tools??new ToolEntry[0]){
-      if(q.Length>0&&(tool.Name+" "+tool.Subtitle).IndexOf(q,StringComparison.CurrentCultureIgnoreCase)<0)continue;
+      if(!Catalog.Matches(tool,q))continue;
+      Version latest;bool hasStatus=checkedVersions.TryGetValue(tool.Name,out latest);
+      bool newer=hasStatus&&Catalog.AvailableUpdate(tool,latest);
       var row=new DockPanel{LastChildFill=true};
       var iconText=new TextBlock{Text=tool.Glyph,FontSize=22,Foreground=B(tool.Accent),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
       var tile=new Border{Width=39,Height=39,CornerRadius=new CornerRadius(10),Child=iconText,Margin=new Thickness(0,1,11,0),VerticalAlignment=VerticalAlignment.Center};
@@ -271,12 +281,12 @@ sealed class MainPanel : Window {
       main.ContextMenu=adjust;
       if(tool.Extension)main.ToolTip="Показать шаги установки View для Chrome или Edge";
       if(downloading==tool.Name)actions.Children.Add(Btn("Отменить",()=>{if(installing!=null)installing.Cancel();}));
-      else if(tool.ReleasePage!=null)actions.Children.Add(Btn("Релизы",()=>OpenUrl(tool.ReleasePage)));
+      else if(tool.ReleasePage!=null)actions.Children.Add(Btn(newer?"Что нового":"Релизы",()=>OpenUrl(tool.ReleasePage)));
       actions.Children.Add(main);DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
       var text=new StackPanel{Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
       text.Children.Add(Text(tool.Name+" · "+tool.Subtitle,14,"HubText",true));
-      string latest;
-      var detail=Text(downloading==tool.Name?downloadStatus:remoteStatus.TryGetValue(tool.Name,out latest)?tool.VersionLabel+"  ·  "+latest:tool.VersionLabel,12,"HubDim",false);
+
+      var detail=Text(downloading==tool.Name?downloadStatus:hasStatus?tool.VersionLabel+"  ·  "+Catalog.ReleaseStatus(tool,latest):tool.VersionLabel,12,newer?"HubAccent":"HubDim",false);
       if(downloading==tool.Name)downloadText=detail;
       text.Children.Add(detail);
       row.Children.Add(text);list.Children.Add(Frame(row,new Thickness(13,9,12,9)));
@@ -353,8 +363,7 @@ sealed class MainPanel : Window {
         if(!closing&&!ct.IsCancellationRequested){
           for(int i=0;i<repoTools.Length;i++){
             var item=repoTools[i];var version=versions[i];
-            remoteStatus[item.Name]=version==null?"релиз недоступен":item.Name=="Slot"&&version==new Version(1,3,36,0)?"версия требует проверки":
-              item.Version!=null&&version>item.Version?"доступна "+Catalog.Pretty(version):"релиз "+Catalog.Pretty(version);
+            checkedVersions[item.Name]=version;
           }
           Render();
         }
@@ -378,6 +387,17 @@ sealed class MainPanel : Window {
     }
     search.Text="браузера";if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search");
     search.Clear();if(list.Children.Count!=5)throw new Exception("Search clear");
+    foreach(var test in new[]{"АйФоН","ютуб DOTA","виджеты обои","удалёнка anydesk"}){
+      search.Text=test;if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search alias "+test);
+    }
+    search.Text="фывапрол";if(list.Children.Count!=1||!(list.Children[0] is TextBlock))throw new Exception("No matches");
+    search.Clear();
+    var fixture=new ToolEntry("Slot","Test","?","#FFFFFF","Slot"){Target="fixture",Version=new Version(1,3,35,0)};
+    if(Catalog.ReleaseStatus(fixture,new Version(1,3,35,0))!="актуально"||
+       Catalog.ReleaseStatus(fixture,new Version(1,3,34,0))!="у тебя новее"||
+       Catalog.ReleaseStatus(fixture,new Version(1,3,37,0))!="есть обновление 1.3.37"||
+       Catalog.ReleaseStatus(fixture,new Version(1,3,36,0))!="релиз на проверке"||
+       Catalog.AvailableUpdate(fixture,new Version(1,3,36,0)))throw new Exception("Release status guard");
     body.Measure(new Size(790,900));body.Arrange(new Rect(0,0,790,body.DesiredSize.Height));body.UpdateLayout();
     check.ApplyTemplate();if(check.Template.FindName("Surface",check)==null)throw new Exception("Style");
     var bitmap=new RenderTargetBitmap(790,(int)Math.Ceiling(body.DesiredSize.Height),96,96,PixelFormats.Pbgra32);

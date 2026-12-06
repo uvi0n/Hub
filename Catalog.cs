@@ -20,6 +20,42 @@ sealed class ToolEntry {
   public bool Available{get{return Target!=null;}}
 }
 static class Catalog {
+
+  static readonly Dictionary<string,string> Aliases=new Dictionary<string,string>(StringComparer.Ordinal){
+    {"Slot","слот виджеты обои wallpaper widgets часы календарь музыка плеер рабочий стол"},
+    {"Sync","синк айфон iphone ipad айпад android андроид телефон зеркалирование трансляция airplay usb type-c"},
+    {"Link","линк linc anydesk энидеск удалёнка удаленка дистанционно помощь управление"},
+    {"View","вью float ютуб ютьюб youtube дота dota видео браузер pip picture картинка поверх окно"},
+    {"Blink","блинк файлы передача обмен file файл поделиться share отправка"}
+  };
+  static readonly char[] Separators={' ', '\t', '\r', '\n', ',', ';', '/', '\\'};
+  static string Fold(string s){return (s??"").ToLowerInvariant().Replace('ё','е');}
+  public static string[] Terms(string query){
+    return Fold(query).Split(Separators,StringSplitOptions.RemoveEmptyEntries).Distinct().Take(14).ToArray();
+  }
+  public static bool Matches(ToolEntry entry,string[] terms){
+    if(terms.Length==0)return true;
+    string alias;Aliases.TryGetValue(entry.Name,out alias);
+    string contents=Fold(entry.Name+" "+entry.Subtitle+" "+alias);
+    return terms.All(t=>contents.IndexOf(t,StringComparison.Ordinal)>=0);
+  }
+  static bool Flagged(string name,Version v){return name=="Slot"&&v==new Version(1,3,36,0);}
+  public static bool AvailableUpdate(ToolEntry tool,Version latest){
+    return latest!=null&&!Flagged(tool.Name,latest)&&tool.Available&&tool.Version!=null&&latest>tool.Version;
+  }
+  public static string ReleaseStatus(ToolEntry tool,Version latest){
+    if(latest==null)return "GitHub недоступен";
+    if(Flagged(tool.Name,latest))return "релиз на проверке";
+    if(!tool.Available||tool.Version==null)return "релиз "+Pretty(latest);
+    return latest>tool.Version?"есть обновление "+Pretty(latest):latest<tool.Version?"у тебя новее":"актуально";
+  }
+  static Version BlinkVersion(string path){
+    var folder=Path.GetDirectoryName(path);
+    var label=Parse(LimitText(Path.Combine(folder,"version.txt"),100));
+    if(label!=null&&Real(Path.Combine(folder,"builds",Pretty(label),"Blink.exe"),false))return label;
+    return VersionOf(path);
+  }
+
   static bool Real(string path,bool directory){
     if(String.IsNullOrEmpty(path)||path.StartsWith(@"\\",StringComparison.Ordinal))return false;
     try{return (directory?Directory.Exists(path):File.Exists(path))&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)==0;}catch{return false;}
@@ -79,7 +115,7 @@ static class Catalog {
     a[4].Target=First(Path.Combine(desktop,@"проекты\Blink\Blink.exe"),Path.Combine(docs,@"Blink\Blink.exe"));
     foreach(var item in a){
       if(item.Available&&!item.Extension)item.Version=VersionOf(item.Target);
-      if(item.Available&&item.Name=="Blink"&&item.Version==null)item.Version=Parse(LimitText(Path.Combine(Path.GetDirectoryName(item.Target),"version.txt"),100));
+      if(item.Available&&item.Name=="Blink")item.Version=BlinkVersion(item.Target);
       // Don't offer to run the known flagged legacy release, even if it is still installed.
       if(item.Name=="Slot"&&item.Version==new Version(1,3,36,0)){item.Target=null;item.VersionLabel="Эта сборка отключена";continue;}
       item.VersionLabel=item.Available?(item.Extension?"Файлы расширения":"На этом ПК")+(item.Version==null?"":" · "+Pretty(item.Version)):"Не найдено на этом ПК";
@@ -104,7 +140,7 @@ static class Catalog {
         if(!String.Equals(Path.GetFileName(path),item.Name+".exe",StringComparison.OrdinalIgnoreCase))return false;
         var folder=Path.GetDirectoryName(path);
         if(!Real(folder,true))return false;
-        var version=VersionOf(path);
+        var version=item.Name=="Blink"?BlinkVersion(path):VersionOf(path);
         if(item.Name=="Slot"&&version==new Version(1,3,36,0))return false;
         item.Target=path;item.Version=version;
       }
