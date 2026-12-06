@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.8.0")]
-[assembly: AssemblyFileVersion("0.1.8.0")]
+[assembly: AssemblyVersion("0.1.9.0")]
+[assembly: AssemblyFileVersion("0.1.9.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -360,10 +360,11 @@ sealed class MainPanel : Window {
   static ToolEntry[] ReadCatalog(string root,string docs,string desk,string local,string managedRoot=null){
     var result=Catalog.Read(docs,desk,local);
     foreach(var tool in result){
-      if(tool.Available)continue;
+      if(tool.Available&&tool.Extension)continue;
       string tag;
       var installed=ToolInstaller.Installed(managedRoot??root,tool.Name,out tag);
-      if(installed!=null&&Catalog.UseSelected(tool,installed)){
+      var managedVersion=Catalog.Parse(tag);
+      if(installed!=null&&PreferManaged(tool.Version,managedVersion)&&Catalog.UseSelected(tool,installed)){
         tool.Managed=true;tool.Version=Catalog.Parse(tag)??tool.Version;
         var version=Catalog.Pretty(tool.Version);
         tool.VersionLabel=(tool.Extension?"Файлы расширения":"Установлено в Hub")+(version==null?"":" · "+version);
@@ -371,6 +372,9 @@ sealed class MainPanel : Window {
     }
     Catalog.ReadSelections(result,root);
     return result;
+  }
+  static bool PreferManaged(Version discovered,Version managed){
+    return managed!=null&&(discovered==null||managed>=discovered);
   }
   void RemoveTool(ToolEntry entry){
     if(installing!=null)return;
@@ -587,6 +591,7 @@ sealed class MainPanel : Window {
   void VerifyFilters(string dir){
     var saved=tools;
     var fixture=Path.Combine(dir,"filter-fixture-"+Guid.NewGuid().ToString("N"));
+    if(!PreferManaged(new Version(0,1,5,0),new Version(0,1,6,0))||!PreferManaged(new Version(0,1,6,0),new Version(0,1,6,0))||PreferManaged(new Version(0,1,7,0),new Version(0,1,6,0)))throw new Exception("Managed version priority");
     var profile=Path.Combine(fixture,"isolated-profile");
     var missing=Path.Combine(profile,"absent");
     var oldView=Path.Combine(profile,@"tools\View\v0.1.2\extension\manifest.json");
