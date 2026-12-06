@@ -18,11 +18,11 @@ sealed class Package {
 static class ToolInstaller {
   const int MiB=1024*1024;
   static readonly Package[] packages={
-    new Package("Slot","v1.3.35","Slot.exe","768ac7c8be803419a1c1a91ba71af83620bc89cdaa4e168edf71302c2f23343b","Slot.exe",4*MiB,false),
-    new Package("Sync","v0.1.5","Sync-Windows-x64.zip","9670178eab7f1745191ba11a66ec092a33163ac4e6a8631127b0ec4f6ad3ce9f","Sync.exe",1*MiB,true),
-    new Package("Link","v0.1.5","Link-Windows-x64.zip","422e550ccc90b031549fa45df62251bd556d33fa5d2dc76d85fee174574245d2","Link.exe",1*MiB,true),
-    new Package("View","v0.1.3","View-Chrome-Edge.zip","735e9bcf890a8daf7cb57938c21e5972a31282ef950d5a21eaaee33d8688f9c5",@"extension\manifest.json",1*MiB,true),
-    new Package("Blink","v9.1.2","Blink-Windows-x64.zip","b0c946ef57a2d7d2a8688b6e5bac43b3a0b2721bb7d7facc6d0095ae035b1abb",@"Blink\Blink.exe",30*MiB,true)
+    new Package("Slot","v1.3.48","Slot.exe","c320a101aa69ed8e0fc40d469123b7489a1b41d43d6df68d201d6f37be9bd676","Slot.exe",4*MiB,false),
+    new Package("Sync","v0.1.7","Sync-Windows-x64.zip","586ba7177b4e15448b61368dc52badcf96199479219b0b0c58a89fb1ad4cd8e4","Sync.exe",1*MiB,true),
+    new Package("Link","v0.1.6","Link-Windows-x64.zip","a83fdef74c0ffb40434fa2e796cf4d4a6b9b4584cf87ab6411539106a3887b92","Link.exe",1*MiB,true),
+    new Package("View","v0.1.6","View-Chrome-Edge.zip","9ef65600bb4bc93b23bd56edb2161ac6d149fc4a23954f55bc3d67a6e7402a8f",@"extension\manifest.json",1*MiB,true),
+    new Package("Blink","v9.1.3","Blink-Windows-x64.zip","b8e2c60380898af46720df7486e8f32d5ab3b37579b87b7ca1c5e845dc6c7deb",@"Blink\Blink.exe",30*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}
@@ -33,13 +33,19 @@ static class ToolInstaller {
   public static string Installed(string root,string name,out string tag){
     tag=null;
     var p=Find(name);if(p==null)return null;
-    string current=InstalledAt(root,p,p.Tag);
-    if(current!=null){tag=p.Tag;return current;}
-    var previous=name=="Link"?new[]{"v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.4"}:
-                 name=="View"?new[]{"v0.1.2"}:name=="Blink"?new[]{"v9.1.1"}:new string[0];
-    foreach(var known in previous){
-      string older=InstalledAt(root,p,known);
-      if(older!=null){tag=known;return older;}
+    var candidates=Tags(p);
+    var rollback=Path.Combine(root,"tools",name,"active-rollback");
+    try{
+      var info=new FileInfo(rollback);
+      if(info.Exists&&info.Length<24&&(info.Attributes&FileAttributes.ReparsePoint)==0){
+        string requested=File.ReadAllText(rollback);
+        string previous=candidates.Contains(requested)?InstalledAt(root,p,requested):null;
+        if(previous!=null){tag=requested;return previous;}
+      }
+    }catch(IOException){}catch(UnauthorizedAccessException){}
+    foreach(var version in candidates){
+      string installed=InstalledAt(root,p,version);
+      if(installed!=null){tag=version;return installed;}
     }
     return null;
   }
@@ -57,6 +63,23 @@ static class ToolInstaller {
       (u.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase)||u.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase));
   }
   static void Download(Package p,string file,CancellationToken cancel){
+    for(int attempt=0;;attempt++){
+      try{DownloadOnce(p,file,cancel);return;}
+      catch(WebException error){
+        cancel.ThrowIfCancellationRequested();
+        var response=error.Response as HttpWebResponse;
+        int code=response==null?0:(int)response.StatusCode;
+        if(response!=null)response.Dispose();
+        bool transient=error.Status==WebExceptionStatus.Timeout||error.Status==WebExceptionStatus.ConnectFailure||
+          error.Status==WebExceptionStatus.NameResolutionFailure||error.Status==WebExceptionStatus.ReceiveFailure||
+          error.Status==WebExceptionStatus.SendFailure||code==502||code==503||code==504;
+        if(attempt>0||!transient)throw;
+        if(File.Exists(file))File.Delete(file);
+        if(cancel.WaitHandle.WaitOne(600))cancel.ThrowIfCancellationRequested();
+      }
+    }
+  }
+  static void DownloadOnce(Package p,string file,CancellationToken cancel){
     var url=new Uri("https://github.com/uvi0n/"+p.Name+"/releases/download/"+p.Tag+"/"+p.Asset);
     for(int hop=0;hop<5;hop++){
       if(!Host(url))throw new IOException("GitHub перенаправил на неизвестный адрес.");
@@ -117,6 +140,66 @@ static class ToolInstaller {
       }
     }
   }
+  static string[] Prior(string name){
+    return name=="Link"?new[]{"v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.6","v0.1.5","v0.1.4"}:
+           name=="View"?new[]{"v0.1.3","v0.1.2"}:name=="Blink"?new[]{"v9.1.2","v9.1.1"}:
+           name=="Slot"?new[]{"v1.3.45","v1.3.35"}:new string[0];
+  }
+  static string[] Tags(Package p){return new[]{p.Tag}.Concat(Prior(p.Name)).Distinct(StringComparer.Ordinal).ToArray();}
+  public static bool OwnsEntryPath(string root,string name,string path){
+    var p=Find(name);if(p==null)return false;
+    return Tags(p).Any(tag=>String.Equals(
+      Path.GetFullPath(Path.Combine(root,"tools",name,tag,p.Entry)),
+      Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase));
+  }
+  public static bool HasPrevious(string root,string name){
+    var p=Find(name);
+    return p!=null&&Tags(p).Count(x=>InstalledAt(root,p,x)!=null)>1;
+  }
+  public static void Rollback(string root,string name){
+    var p=Find(name);
+    if(p==null||!HasPrevious(root,name))throw new IOException("Нет предыдущей версии.");
+    var app=Path.Combine(root,"tools",name);
+    string tag;Installed(root,name,out tag);
+    var previous=Tags(p).SkipWhile(x=>x!=tag).Skip(1).FirstOrDefault(x=>InstalledAt(root,p,x)!=null);
+    if(previous==null)throw new IOException("Нет более ранней версии.");
+    string file=Path.Combine(app,"active-rollback");
+    if(File.Exists(file)&&(File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)throw new IOException("Недопустимый файл активации.");
+    var temp=Path.Combine(app,"active-"+Guid.NewGuid().ToString("N"));
+    File.WriteAllText(temp,previous);
+    try{if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);}
+    finally{if(File.Exists(temp))File.Delete(temp);}
+  }
+  static void ClearRollback(string root,Package p){
+    string file=Path.Combine(root,"tools",p.Name,"active-rollback");
+    if(File.Exists(file))File.Delete(file);
+  }
+  public static string Remove(string root,string name){
+    var p=Find(name);
+    if(p==null)throw new IOException("Неизвестное приложение.");
+    var home=Path.Combine(Path.GetFullPath(root),"tools");var app=Path.Combine(home,name);
+    if(!RealDir(root)||!RealDir(home)||!RealDir(app))throw new IOException("Не найдена установка Hub.");
+    var installed=Tags(p).Where(x=>InstalledAt(root,p,x)!=null).ToArray();
+    if(installed.Length==0)throw new IOException("Не найдена установка Hub.");
+    var archive=Path.Combine(root,"removed-tools");EnsureDir(archive);
+    var target=Path.Combine(archive,name+"-"+Guid.NewGuid().ToString("N"));EnsureDir(target);
+    var paths=installed.Select(tag=>new{
+      Source=Path.GetFullPath(Path.Combine(app,tag)),
+      Destination=Path.GetFullPath(Path.Combine(target,tag))
+    }).ToArray();
+    if(paths.Any(x=>!x.Source.StartsWith(app+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||
+                    !x.Destination.StartsWith(target+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||
+                    !RealDir(x.Source)))throw new IOException("Недопустимая папка удаления.");
+    int moved=0;
+    try{
+      foreach(var pair in paths){Directory.Move(pair.Source,pair.Destination);moved++;}
+    }catch{
+      for(int k=moved-1;k>=0;k--)try{Directory.Move(paths[k].Destination,paths[k].Source);}catch(IOException){}catch(UnauthorizedAccessException){}
+      throw;
+    }
+    ClearRollback(root,p);
+    return target;
+  }
   public static string Install(string root,string name,CancellationToken cancel,IProgress<string> progress=null){
     cancel.ThrowIfCancellationRequested();
     var p=Find(name);if(p==null)throw new ArgumentException("Нет проверенного источника.");
@@ -124,7 +207,7 @@ static class ToolInstaller {
     string home=Path.Combine(root,"tools"), app=Path.Combine(home,name), final=DirectoryFor(root,p);
     EnsureDir(home);EnsureDir(app);
     string already=InstalledAt(root,p,p.Tag);
-    if(already!=null)return already;
+    if(already!=null){ClearRollback(root,p);return already;}
     if(Directory.Exists(final))throw new IOException("Папка версии уже есть. Hub не перезаписывает её.");
     var stage=Path.Combine(app,".incoming-"+Guid.NewGuid().ToString("N"));
     var files=Path.Combine(stage,"payload");EnsureDir(stage);EnsureDir(files);
@@ -144,7 +227,7 @@ static class ToolInstaller {
       else File.Move(package,Path.Combine(files,p.Entry));
       if(!File.Exists(Path.Combine(files,p.Entry)))throw new IOException("В пакете не найдено приложение.");
       cancel.ThrowIfCancellationRequested();
-      Directory.Move(files,final);
+      Directory.Move(files,final);ClearRollback(root,p);
       return Path.Combine(final,p.Entry);
     }finally{
       if(RealDir(stage))try{Directory.Delete(stage,true);}catch(IOException){}catch(UnauthorizedAccessException){}

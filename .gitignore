@@ -10,6 +10,7 @@
 !/Sign-Update.ps1
 !/Themes.xaml
 !/ToolInstaller.cs
+!/ManagedTools.cs
 !/.gitignore
 !/Hub.png
 !/macos/

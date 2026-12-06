@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -14,11 +14,12 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows.Markup;
+using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.7.0")]
-[assembly: AssemblyFileVersion("0.1.7.0")]
+[assembly: AssemblyVersion("0.1.8.0")]
+[assembly: AssemblyFileVersion("0.1.8.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -99,20 +100,20 @@ enum CatalogFilter { All, Local, Download, Updates }
 
 sealed class MainPanel : Window {
   static Brush B(string hex) {return (Brush)new BrushConverter().ConvertFromString(hex);}
-  readonly string root, docs, desk, local;
+  readonly string root, docs, desk, local, toolRoot;
   readonly StackPanel body=new StackPanel{Margin=new Thickness(25,16,25,22)};
   readonly StackPanel list=new StackPanel();
   readonly TextBlock notice=new TextBlock();
   readonly TextBox search=new TextBox();
   readonly ComboBox filter=new ComboBox();
   readonly TextBlock catalogCount=new TextBlock();
-  readonly Button check,refresh;
-  readonly CheckBox automatic=new CheckBox();
+  readonly Button check,refresh,updateAll;
+  readonly CheckBox automatic=new CheckBox(), automaticTools=new CheckBox();
   readonly DispatcherTimer timer;
   CancellationTokenSource running,installing;
   string downloading, downloadStatus;
   TextBlock downloadText;
-  bool closing;
+  bool closing, wideCards=true;
   ToolEntry[] tools;
   readonly Dictionary<string,Version> checkedVersions=new Dictionary<string,Version>(StringComparer.Ordinal);
   readonly string[] keys={"HubWindow","HubCard","HubInputBg","HubButtonBg","HubBorder","HubText","HubDim","HubAccent","HubOnAccent","HubStop","HubSelected","HubHover"};
@@ -123,7 +124,8 @@ sealed class MainPanel : Window {
     docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    Title="Hub · Мои приложения"; Width=850; Height=735; MinWidth=460; MinHeight=330;
+    toolRoot=test||Directory.Exists(Path.Combine(root,"tools"))?root:Path.Combine(local,"Programs","Hub");
+    Title="Hub · Мои приложения"; Width=850; Height=735; MinWidth=320; MinHeight=330;
     WindowStartupLocation=WindowStartupLocation.CenterScreen; UseLayoutRounding=true;
     FontFamily=new FontFamily("Segoe UI"); FontSize=14;
     using(var res=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.Themes.xaml"))
@@ -131,7 +133,28 @@ sealed class MainPanel : Window {
     for(int i=0;i<keys.Length;i++)Resources[keys[i]]=B(colors[i]);
     SetResourceReference(BackgroundProperty,"HubWindow");
     body.SetResourceReference(Panel.BackgroundProperty,"HubWindow");
-    Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+    WindowStyle=WindowStyle.None;
+    WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=34,ResizeBorderThickness=new Thickness(5),GlassFrameThickness=new Thickness(0),UseAeroCaptionButtons=false});
+    var shell=new DockPanel{LastChildFill=true};shell.SetResourceReference(Panel.BackgroundProperty,"HubWindow");
+    var caption=new DockPanel{Height=34};
+    caption.SetResourceReference(Panel.BackgroundProperty,"HubButtonBg");
+    DockPanel.SetDock(caption,Dock.Top);shell.Children.Add(caption);
+    foreach(var key in new[]{"Закрыть","Развернуть","Свернуть"}){
+      var cmd=key;var action=Btn(cmd=="Закрыть"?"×":cmd=="Развернуть"?"□":"−",()=>{
+        if(cmd=="Закрыть")Close();
+        else if(cmd=="Свернуть")SystemCommands.MinimizeWindow(this);
+        else if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+      });
+      action.Margin=new Thickness(1,2,2,2);action.Padding=new Thickness(2);action.Width=32;action.MinHeight=25;
+      action.ToolTip=cmd;System.Windows.Automation.AutomationProperties.SetName(action,cmd);
+      WindowChrome.SetIsHitTestVisibleInChrome(action,true);
+      DockPanel.SetDock(action,Dock.Right);caption.Children.Add(action);
+    }
+    var captionLabel=Text("Hub",13,"HubText",true);
+    captionLabel.VerticalAlignment=VerticalAlignment.Center;captionLabel.Margin=new Thickness(12,0,0,0);caption.Children.Add(captionLabel);
+    shell.Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+    Content=shell;
 
     var mast=new DockPanel{Margin=new Thickness(1,0,0,7)};
     using(var logo=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.Brand.png")){
@@ -144,7 +167,7 @@ sealed class MainPanel : Window {
     body.Children.Add(Text("Мои приложения",33,"HubText",true));
     body.Children.Add(Text("Запускай инструменты и проверяй новые версии из одного окна.",14,"HubDim",false));
     var controls=new DockPanel{Margin=new Thickness(0,12,0,8),LastChildFill=true};
-    refresh=Btn("Обновить список",()=>{LoadCatalog();Render();});
+    refresh=Btn("Список",()=>{LoadCatalog();Render();});refresh.ToolTip="Обновить список установленных приложений";
     refresh.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(refresh,Dock.Right);controls.Children.Add(refresh);
     search.Style=(Style)FindResource("HubInput");search.MaxLength=80;search.ToolTip="Поиск по названию или назначению · Ctrl+F";
     search.MinHeight=36;search.Padding=new Thickness(9,7,9,7);
@@ -173,23 +196,42 @@ sealed class MainPanel : Window {
     StyleText(catalogCount,12,"HubDim",false);catalogCount.Margin=new Thickness(12,0,0,0);
     catalogCount.VerticalAlignment=VerticalAlignment.Center;
     DockPanel.SetDock(filter,Dock.Left);scope.Children.Add(filter);scope.Children.Add(catalogCount);body.Children.Add(scope);
-    body.Children.Add(list);viewGuide=MakeViewGuide();body.Children.Add(viewGuide);
+    viewGuide=MakeViewGuide();
 
     var update=new StackPanel();
-    update.Children.Add(Text("Обновления",17,"HubText",true));
-    StyleText(notice,13,"HubDim",false);update.Children.Add(notice);
-    notice.Text=HubUpdate.Online?"Hub проверяет подпись и ждёт следующего запуска.":"Hub принимает подписанные локальные обновления. Проверка также покажет свежие версии на GitHub.";
+    update.Children.Add(Text("Автоматические обновления",17,"HubText",true));
+    StyleText(notice,13,"HubDim",false);notice.Margin=new Thickness(0,5,0,9);
+    notice.Text=HubUpdate.Online?"Проверка покажет версии на GitHub. Hub обновляет только проверенные пакеты.":"Hub принимает подписанные локальные обновления. Проверка также покажет свежие версии на GitHub.";
     var ops=new WrapPanel{Margin=new Thickness(0,5,0,0)};
-    check=Btn("Проверить обновления",async()=>await CheckUpdates(true),true);ops.Children.Add(check);
+    var quick=new WrapPanel();
+    check=Btn("Проверить обновления",async()=>await CheckUpdates(true),true);quick.Children.Add(check);
+    updateAll=Btn("Обновить все",async()=>await UpdateTools(null,false),true);quick.Children.Add(updateAll);
+    updateAll.ToolTip="Обновить приложения, скачанные через Hub, из проверенных пакетов.";ToolTipService.SetShowOnDisabled(updateAll,true);
+    automaticTools.Content="Автообновление приложений Hub";
+    automaticTools.IsChecked=ToolsAutoEnabled(root);
+    automaticTools.VerticalAlignment=VerticalAlignment.Center;automaticTools.Margin=new Thickness(10,4,0,4);
+    automaticTools.SetResourceReference(Control.ForegroundProperty,"HubText");
+    automaticTools.ToolTip="Проверять версии в открытом Hub. Обновлять только установленные через Hub проверенные пакеты.";
+    ops.Children.Add(automaticTools);
+    automaticTools.Click+=(s,e)=>{
+      try{
+        string marker=Path.Combine(root,"tools-auto-enabled");
+        if(automaticTools.IsChecked==true){if(!ToolsAutoEnabled(root))using(File.Open(marker,FileMode.CreateNew,FileAccess.Write)){} }else File.Delete(marker);
+        if(automaticTools.IsChecked!=true&&automaticBatch&&installing!=null)installing.Cancel();
+        if(automaticTools.IsChecked==true)awaitAuto();
+        else notice.Text="Автообновление приложений выключено.";
+      }catch{automaticTools.IsChecked=ToolsAutoEnabled(root);notice.Text="Не удалось сохранить настройку.";}
+    };
     automatic.Content="Автообновление Hub";automatic.IsChecked=HubUpdate.Enabled(root);
     automatic.VerticalAlignment=VerticalAlignment.Center;automatic.Margin=new Thickness(10,4,0,4);
     automatic.SetResourceReference(Control.ForegroundProperty,"HubText");ops.Children.Add(automatic);
     update.Children.Add(ops);
+    body.Children.Add(quick);body.Children.Add(notice);body.Children.Add(list);body.Children.Add(viewGuide);
     body.Children.Add(Frame(update,new Thickness(14,10,14,12)));
     automatic.Click+=(s,e)=>{
       try{
         HubUpdate.SetEnabled(root,automatic.IsChecked==true);
-        if(automatic.IsChecked!=true&&running!=null)running.Cancel();
+        if(automatic.IsChecked!=true&&automaticTools.IsChecked!=true&&running!=null)running.Cancel();
         notice.Text=automatic.IsChecked==true?"Автообновление Hub включено.":"Автообновление Hub выключено.";
       }catch{automatic.IsChecked=HubUpdate.Enabled(root);notice.Text="Не удалось сохранить настройку.";}
     };
@@ -200,9 +242,10 @@ sealed class MainPanel : Window {
       else if(e.Key==Key.Escape&&search.IsKeyboardFocusWithin&&search.Text.Length>0){search.Clear();e.Handled=true;}
     };
     LoadCatalog();Render();
+    SizeChanged+=(s,e)=>{bool wide=e.NewSize.Width>=560;if(wide!=wideCards){wideCards=wide;Render();}};
     timer=new DispatcherTimer(DispatcherPriority.Background,Dispatcher){Interval=TimeSpan.FromSeconds(15)};
     timer.Tick+=async(s,e)=>{
-      timer.Stop();if(!closing&&automatic.IsChecked==true)await CheckUpdates(false);
+      timer.Stop();if(!closing&&(automatic.IsChecked==true||automaticTools.IsChecked==true))await CheckUpdates(false);
       if(!closing){timer.Interval=TimeSpan.FromHours(4);timer.Start();}
     };
     if(!test)Loaded+=(s,e)=>timer.Start();
@@ -225,6 +268,54 @@ sealed class MainPanel : Window {
   }
 
 
+  bool automaticBatch;
+  static bool ToolsAutoEnabled(string root){
+    try{var p=Path.Combine(root,"tools-auto-enabled");return File.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)==0;}catch{return false;}
+  }
+  async void awaitAuto(){await CheckUpdates(false);}
+  static ToolEntry[] UpdateQueue(IEnumerable<ToolEntry> entries,string only){
+    return entries.Where(x=>x.Available&&PinnedUpdate(x)!=null&&(only==null||x.Name==only)).ToArray();
+  }
+  async Task UpdateTools(string only,bool auto){
+    if(closing||installing!=null)return;
+    LoadCatalog();
+    var batch=UpdateQueue(tools,only).Where(x=>!auto||!File.Exists(Path.Combine(toolRoot,"tools",x.Name,"active-rollback"))).ToArray();
+    if(batch.Length==0){if(!auto)notice.Text="Нет проверенных обновлений для приложений, установленных через Hub. Внешние установки обновляются отдельно.";Render();return;}
+    var token=new CancellationTokenSource();installing=token;automaticBatch=auto;
+    var done=new List<string>();var fail=new List<string>();bool viewChanged=false;
+    try{
+      foreach(var entry in batch){
+        if(closing||token.IsCancellationRequested)break;
+        downloading=entry.Name;downloadStatus="Готовлю проверенное обновление…";Render();
+        notice.Text=entry.Name+" · "+(done.Count+fail.Count+1)+" из "+batch.Length;
+        var progress=new Progress<string>(message=>{
+          if(closing||token.IsCancellationRequested||installing!=token||downloading!=entry.Name)return;
+          downloadStatus=message;if(downloadText!=null)downloadText.Text=message;
+        });
+        try{
+          var updated=await Task.Run(()=>ToolInstaller.Install(toolRoot,entry.Name,token.Token,progress),token.Token);
+          if(!entry.Extension)try{ManagedTools.Shortcut(toolRoot,desk,entry.Name,updated,false,true);}catch{}
+          done.Add(entry.Name+" "+ToolInstaller.KnownVersion(entry.Name));
+          if(entry.Extension)viewChanged=true;
+        }catch(Exception e){
+          if(token.IsCancellationRequested)break;
+          fail.Add(entry.Name+": "+e.Message);
+        }
+      }
+    }finally{
+      installing=null;downloading=null;downloadText=null;automaticBatch=false;
+      bool cancelled=token.IsCancellationRequested;token.Dispose();
+      if(!closing){
+        LoadCatalog();Render();
+        var summary=new List<string>();
+        if(done.Count>0)summary.Add("Подготовлено: "+String.Join(", ",done)+". Приложения не перезапускались; открывай новые версии из Hub.");
+        if(viewChanged)summary.Add("View: подключи новую папку в браузере по инструкции.");
+        if(fail.Count>0)summary.Add("Не обновилось: "+String.Join("; ",fail)+".");
+        if(cancelled)summary.Add("Оставшиеся загрузки отменены.");
+        notice.Text=String.Join(" ",summary);
+      }
+    }
+  }
   async Task InstallTool(ToolEntry entry) {
     if(closing||installing!=null)return;
     var c=new CancellationTokenSource();installing=c;downloading=entry.Name;downloadStatus="Скачиваю…";
@@ -235,10 +326,13 @@ sealed class MainPanel : Window {
         downloadStatus=message;
         if(downloadText!=null)downloadText.Text=message;
       });
-      await Task.Run(()=>ToolInstaller.Install(root,entry.Name,c.Token,progress),c.Token);
+      Directory.CreateDirectory(toolRoot);
+      string installed=await Task.Run(()=>ToolInstaller.Install(toolRoot,entry.Name,c.Token,progress),c.Token);
+      bool shortcut=false;
+      if(!entry.Extension)try{shortcut=ManagedTools.Shortcut(toolRoot,desk,entry.Name,installed,false,false);}catch{}
       if(!closing&&!c.IsCancellationRequested){
         LoadCatalog();
-        notice.Text=entry.Extension?"View скачан. Осталось подключить его в браузере.":entry.Name+" готов. Нажми «Открыть».";
+        notice.Text=entry.Extension?"View скачан. Осталось подключить его в браузере.":entry.Name+" установлен. "+(shortcut?"Ярлык на рабочем столе.":"Ярлык не изменён; открой приложение из Hub.");
         if(entry.Extension){
           var view=tools.FirstOrDefault(t=>t.Extension);
           if(view!=null&&view.Available)OpenViewGuide(view.Target,true);
@@ -262,13 +356,13 @@ sealed class MainPanel : Window {
     try {File.Delete(Path.Combine(root,entry.Name+".path"));LoadCatalog();Render();}
     catch{notice.Text="Не удалось сбросить расположение приложения.";}
   }
-  void LoadCatalog(){tools=ReadCatalog(root,docs,desk,local);}
-  static ToolEntry[] ReadCatalog(string root,string docs,string desk,string local){
+  void LoadCatalog(){tools=ReadCatalog(root,docs,desk,local,toolRoot);}
+  static ToolEntry[] ReadCatalog(string root,string docs,string desk,string local,string managedRoot=null){
     var result=Catalog.Read(docs,desk,local);
     foreach(var tool in result){
       if(tool.Available)continue;
       string tag;
-      var installed=ToolInstaller.Installed(root,tool.Name,out tag);
+      var installed=ToolInstaller.Installed(managedRoot??root,tool.Name,out tag);
       if(installed!=null&&Catalog.UseSelected(tool,installed)){
         tool.Managed=true;tool.Version=Catalog.Parse(tag)??tool.Version;
         var version=Catalog.Pretty(tool.Version);
@@ -278,8 +372,39 @@ sealed class MainPanel : Window {
     Catalog.ReadSelections(result,root);
     return result;
   }
+  void RemoveTool(ToolEntry entry){
+    if(installing!=null)return;
+    LoadCatalog();
+    entry=tools.FirstOrDefault(x=>x.Name==entry.Name&&x.Managed);
+    if(entry==null)return;
+    var name=entry.Name;
+    if(entry.Extension){
+      notice.Text="Сначала удали View в brave://extensions или на странице расширений своего браузера. Затем можно убрать файлы из Hub.";
+    }
+    if(MessageBox.Show(this,entry.Extension?
+       "Уже удалил View из браузера? Hub уберёт свои файлы расширения в корзину.":
+       "Убрать "+name+" из Hub? Настройки и личные файлы сохранятся. Пакеты будут помещены в корзину.",
+       "Удаление "+name,MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+    if(!entry.Extension&&ManagedTools.IsRunning(name)){notice.Text="Закрой "+name+" и повтори удаление.";return;}
+    try{
+      var backup=ToolInstaller.Remove(toolRoot,name);
+      if(!entry.Extension)try{ManagedTools.Shortcut(toolRoot,desk,name,null,true,true);}catch{}
+      notice.Text=ManagedTools.RecycleRemoval(toolRoot,name,backup)?name+" удалён из Hub. Файлы в корзине.":name+" убран из Hub. Корзина недоступна, резервная копия: "+backup;
+    }catch(Exception e){notice.Text="Не удалось удалить "+name+": "+e.Message;}
+    LoadCatalog();Render();
+  }
+  void RollbackTool(ToolEntry entry){
+    if(installing!=null||!entry.Managed)return;
+    try{
+      ToolInstaller.Rollback(toolRoot,entry.Name);
+      var previous=ToolInstaller.Installed(toolRoot,entry.Name);
+      if(!entry.Extension)try{ManagedTools.Shortcut(toolRoot,desk,entry.Name,previous,false,true);}catch{}
+      notice.Text=entry.Name+": выбрана предыдущая версия. "+(entry.Extension?"Переподключи папку в браузере.":"Запущенное окно не изменилось.");
+    }catch(Exception e){notice.Text=e.Message;}
+    LoadCatalog();Render();
+  }
   static Version PinnedUpdate(ToolEntry tool){
-    var pin=tool.Managed?Catalog.Parse(ToolInstaller.KnownVersion(tool.Name)):null;
+    var pin=tool.Managed&&tool.Available?Catalog.Parse(ToolInstaller.KnownVersion(tool.Name)):null;
     return Catalog.AvailableUpdate(tool,pin)?pin:null;
   }
   string EmptyMessage(CatalogFilter mode,string[] query){
@@ -293,10 +418,13 @@ sealed class MainPanel : Window {
     return "Ничего не найдено.";
   }
   void Render(){
+    check.Content=wideCards?"Проверить обновления":"Проверить";check.ToolTip="Проверить обновления в GitHub";
+    body.Margin=wideCards?new Thickness(25,16,25,22):new Thickness(13,12,13,16);
     list.Children.Clear();downloadText=null;
     var q=Catalog.Terms(search.Text);
     var mode=(CatalogFilter)Math.Max(0,filter.SelectedIndex);
     var entries=tools??new ToolEntry[0];
+    updateAll.IsEnabled=installing==null&&UpdateQueue(entries,null).Length>0;
     foreach(var tool in entries){
       Version latest;bool hasStatus=checkedVersions.TryGetValue(tool.Name,out latest);
       Version pin=PinnedUpdate(tool);
@@ -305,43 +433,71 @@ sealed class MainPanel : Window {
         mode==CatalogFilter.Download&&!tool.Available&&ToolInstaller.KnownVersion(tool.Name)!=null||
         mode==CatalogFilter.Updates&&newer;
       if(downloading!=tool.Name&&(!visible||!Catalog.Matches(tool,q)))continue;
-      var row=new DockPanel{LastChildFill=true};
+      var row=new Grid();
+      row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+      row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+      row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+      row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
       var iconText=new TextBlock{Text=tool.Glyph,FontSize=22,Foreground=B(tool.Accent),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
       var tile=new Border{Width=39,Height=39,CornerRadius=new CornerRadius(10),Child=iconText,Margin=new Thickness(0,1,11,0),VerticalAlignment=VerticalAlignment.Center};
       tile.SetResourceReference(Border.BackgroundProperty,"HubButtonBg");
-      DockPanel.SetDock(tile,Dock.Left);row.Children.Add(tile);
-      var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+      if(wideCards)row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+      Grid.SetRowSpan(tile,2);row.Children.Add(tile);
+      var actions=new WrapPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};
       var main=Btn(!tool.Available?"Скачать":tool.Extension?"Настроить":"Открыть",async()=>{if(tool.Available)Launch(tool);else await InstallTool(tool);},true);
-      if(!tool.Available){main.IsEnabled=installing==null;main.ToolTip="Скачать проверенную версию "+ToolInstaller.KnownVersion(tool.Name);}
+      if(!tool.Available){
+        main.Content=tool.Extension?"Скачать":"Установить";
+        main.IsEnabled=installing==null;main.ToolTip="Скачать проверенную версию "+ToolInstaller.KnownVersion(tool.Name);
+      }
       var adjust=new ContextMenu();
       var select=new MenuItem{Header=tool.Extension?"Выбрать папку View":"Выбрать файл…" };
       select.Click+=(a,b)=>SelectLocal(tool);adjust.Items.Add(select);
       var reset=new MenuItem{Header="Сбросить выбранный путь"};
       reset.Click+=(a,b)=>ForgetLocal(tool);adjust.Items.Add(reset);
-      main.ContextMenu=adjust;
-      if(tool.Extension)main.ToolTip="Показать шаги установки View для Chrome или Edge";
+      if(tool.Managed){
+        if(ToolInstaller.HasPrevious(toolRoot,tool.Name)){
+          var rollback=new MenuItem{Header="Выбрать предыдущую версию"};
+          rollback.Click+=(a,b)=>RollbackTool(tool);adjust.Items.Add(rollback);
+        }
+        var remove=new MenuItem{Header="Удалить из Hub…"};
+        remove.Click+=(a,b)=>RemoveTool(tool);adjust.Items.Add(remove);
+        var more=Btn("⋯",()=>{adjust.PlacementTarget=main;adjust.IsOpen=true;});
+        more.ToolTip="Действия с "+tool.Name;
+        System.Windows.Automation.AutomationProperties.SetName(more,"Действия с "+tool.Name);
+        actions.Children.Add(more);
+      }else main.ContextMenu=adjust;
+      if(tool.Extension)main.ToolTip="Показать шаги установки View для Brave, Chrome или Edge";
       if(downloading==tool.Name)actions.Children.Add(Btn("Отменить",()=>{if(installing!=null)installing.Cancel();}));
       else if(pin!=null){
-        var update=Btn("Обновить",async()=>await InstallTool(tool));
+        var update=Btn("Обновить",async()=>await UpdateTools(tool.Name,false));
         update.IsEnabled=installing==null;update.ToolTip="Скачать проверенную версию "+Catalog.Pretty(pin)+" в отдельную папку";
         actions.Children.Add(update);
         var releases=new MenuItem{Header="Релизы на GitHub"};
         releases.Click+=(a,b)=>OpenUrl(tool.ReleasePage);adjust.Items.Add(releases);
       }
       else if(tool.ReleasePage!=null)actions.Children.Add(Btn(newer?"Что нового":"Релизы",()=>OpenUrl(tool.ReleasePage)));
-      actions.Children.Add(main);DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
+      foreach(Button button in actions.Children)button.MinWidth=Object.Equals(button.Content,"⋯")?30:84;
+      main.MinWidth=100;actions.Children.Add(main);
+      Grid.SetColumn(actions,wideCards?2:1);Grid.SetRow(actions,wideCards?0:1);row.Children.Add(actions);
       var text=new StackPanel{Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
       text.Children.Add(Text(tool.Name+" · "+tool.Subtitle,14,"HubText",true));
 
-      var badge=pin!=null?"можно обновить до "+Catalog.Pretty(pin):hasStatus?Catalog.ReleaseStatus(tool,latest):null;
+      var badge=pin!=null?"проверено: "+Catalog.Pretty(pin):null;
+      if(hasStatus){
+        var release=Catalog.ReleaseStatus(tool,latest);
+        if(Catalog.AvailableUpdate(tool,latest)&&(pin==null||latest>pin))
+          release+=" · "+(tool.Managed?"ожидает проверенного пакета":"обновляется отдельно");
+        if(badge==null)badge=release;
+        else if(!Catalog.AvailableUpdate(tool,latest)||latest!=pin)badge+=" · GitHub: "+release;
+      }
       var detail=Text(downloading==tool.Name?downloadStatus:badge!=null?tool.VersionLabel+"  ·  "+badge:tool.VersionLabel,12,newer?"HubAccent":"HubDim",false);
       if(downloading==tool.Name)downloadText=detail;
       text.Children.Add(detail);
-      row.Children.Add(text);
+      Grid.SetColumn(text,1);row.Children.Add(text);
       var card=Frame(row,new Thickness(13,9,12,9));card.Tag=tool.Name;list.Children.Add(card);
     }
     int visibleCount=list.Children.Count;
-    catalogCount.Text="Показано "+visibleCount+" из "+entries.Length;
+    catalogCount.Text=(wideCards?"Показано ":"")+visibleCount+" из "+entries.Length;
     if(visibleCount==0)list.Children.Add(Text(EmptyMessage(mode,q),14,"HubDim",false));
   }
 
@@ -351,7 +507,7 @@ sealed class MainPanel : Window {
   Border MakeViewGuide(){
     var p=new StackPanel();
     p.Children.Add(Text("Настроить View",17,"HubText",true));
-    p.Children.Add(Text("1. Открой chrome://extensions или edge://extensions.",13,"HubDim",false));
+    p.Children.Add(Text("1. Открой brave://extensions, chrome://extensions или edge://extensions.",13,"HubDim",false));
     p.Children.Add(Text("2. Включи режим разработчика и нажми «Загрузить распакованное расширение».",13,"HubDim",false));
     p.Children.Add(Text("3. Выбери папку ниже. Открой видео и нажми Alt+Shift+P.",13,"HubDim",false));
     viewPath.IsReadOnly=true;viewPath.Style=(Style)FindResource("HubInput");
@@ -403,12 +559,12 @@ sealed class MainPanel : Window {
     var ct=new CancellationTokenSource();running=ct;check.IsEnabled=false;
     if(manual)notice.Text="Проверяю версии…";
     try{
-      var status=await Task.Run(()=>HubUpdate.Check(root,ct.Token,manual),ct.Token);
+      var status=manual||automatic.IsChecked==true?await Task.Run(()=>HubUpdate.Check(root,ct.Token,manual),ct.Token):String.Empty;
       if(closing||ct.IsCancellationRequested)return;
       if(manual||status.IndexOf("загружен",StringComparison.Ordinal)>=0)notice.Text=status;
     }catch(Exception){if(manual&&!closing&&!ct.IsCancellationRequested)notice.Text="Не удалось проверить обновление Hub.";}
     try{
-      if(manual&&!closing&&!ct.IsCancellationRequested){
+      if((manual||automaticTools.IsChecked==true)&&!closing&&!ct.IsCancellationRequested){
         var repoTools=tools.Where(t=>t.Repo!=null).ToArray();
         var versions=await Task.WhenAll(repoTools.Select(t=>Task.Run(()=>{try{return Catalog.Latest(t.Repo,ct.Token);}catch{return null;}},ct.Token)));
         if(!closing&&!ct.IsCancellationRequested){
@@ -421,6 +577,7 @@ sealed class MainPanel : Window {
       }
     }catch(OperationCanceledException){}
     finally{running=null;ct.Dispose();if(!closing)check.IsEnabled=true;}
+    if(!manual&&!closing&&automaticTools.IsChecked==true)await UpdateTools(null,true);
   }
   string[] VisibleCards(){return list.Children.OfType<Border>().Select(x=>x.Tag as string).ToArray();}
   void AssertCards(params string[] names){
@@ -444,8 +601,8 @@ sealed class MainPanel : Window {
     tools=ReadCatalog(profile,missing,missing,missing);
     try{
       var view=tools.Single(x=>x.Name=="View");var blink=tools.Single(x=>x.Name=="Blink");
-      if(!view.Managed||view.Version!=new Version(0,1,2,0)||PinnedUpdate(view)!=new Version(0,1,3,0)||
-         !blink.Managed||blink.Version!=new Version(9,1,1,0)||PinnedUpdate(blink)!=new Version(9,1,2,0))
+      if(!view.Managed||view.Version!=new Version(0,1,2,0)||PinnedUpdate(view)!=Catalog.Parse(ToolInstaller.KnownVersion("View"))||
+         !blink.Managed||blink.Version!=new Version(9,1,1,0)||PinnedUpdate(blink)!=Catalog.Parse(ToolInstaller.KnownVersion("Blink")))
         throw new Exception("Read old managed package and version");
       checkedVersions["Slot"]=new Version(1,3,36,0);
       Render();AssertCards("Slot","Sync","Link","View","Blink");
@@ -458,11 +615,11 @@ sealed class MainPanel : Window {
       filter.SelectedIndex=(int)CatalogFilter.Updates;AssertCards("View","Blink");
       search.Text="браузера";AssertCards("View");
       search.Clear();
-      var newest=Path.Combine(profile,@"tools\View\v0.1.3\extension\manifest.json");
+      var currentView=ToolInstaller.KnownVersion("View"); var newest=Path.Combine(profile,"tools","View","v"+currentView,@"extension\manifest.json");
       Directory.CreateDirectory(Path.GetDirectoryName(newest));
-      File.WriteAllText(newest,"{\"name\":\"View\",\"version\":\"0.1.3\",\"manifest_version\":3}");
+      File.WriteAllText(newest,"{\"name\":\"View\",\"version\":\""+currentView+"\",\"manifest_version\":3}");
       tools=ReadCatalog(profile,missing,missing,missing);
-      if(!File.Exists(oldView)||tools.Single(x=>x.Name=="View").Version!=new Version(0,1,3,0))
+      if(!File.Exists(oldView)||tools.Single(x=>x.Name=="View").Version!=Catalog.Parse(currentView))
         throw new Exception("Verified update did not preserve previous package");
       Render();AssertCards("Blink");
       var external=Path.Combine(fixture,@"user-chosen\extension\manifest.json");
@@ -475,7 +632,8 @@ sealed class MainPanel : Window {
       checkedVersions["View"]=new Version(0,1,3,0);Render();AssertCards("View","Blink");
       filter.ApplyTemplate();
       if(filter.Template.FindName("OpenToggle",filter)==null)throw new Exception("Filter picker template");
-      foreach(var width in new[]{460,790}){
+      foreach(var width in new[]{320,790}){
+        wideCards=width>=560;Render();
         body.Measure(new Size(width,1200));body.Arrange(new Rect(0,0,width,body.DesiredSize.Height));
         if(filter.ActualWidth<150||filter.ActualWidth>width||search.ActualWidth<90)throw new Exception("Responsive filter");
       }
@@ -485,6 +643,35 @@ sealed class MainPanel : Window {
     }
   }
 
+  static void VerifyManaged(string dir){
+    var fixture=Path.Combine(dir,"managed-fixture-"+Guid.NewGuid().ToString("N"));
+    var desk=Path.Combine(fixture,"desktop");var home=Path.Combine(fixture,"profile");
+    var old=Path.Combine(home,@"tools\Sync\v0.1.4\Sync.exe");
+    var latest=Path.Combine(home,"tools","Sync","v"+ToolInstaller.KnownVersion("Sync"),"Sync.exe");
+    Directory.CreateDirectory(desk);Directory.CreateDirectory(Path.GetDirectoryName(old));Directory.CreateDirectory(Path.GetDirectoryName(latest));
+    File.Copy(Assembly.GetExecutingAssembly().Location,old);
+    File.Copy(old,latest);
+    var link=Path.Combine(desk,"Sync.lnk");
+    File.WriteAllText(link,"unrelated shortcut");
+    bool preserved=false;
+    try{preserved=!ManagedTools.Shortcut(home,desk,"Sync",latest,false,false);}catch{preserved=true;}
+    if(!preserved||File.ReadAllText(link)!="unrelated shortcut")throw new Exception("Unowned shortcut overwritten");
+    File.Delete(link);
+    if(!ManagedTools.Shortcut(home,desk,"Sync",latest,false,false)||!File.Exists(link))
+      throw new Exception("Managed shortcut creation");
+    if(ToolInstaller.Installed(home,"Sync")!=latest)throw new Exception("Managed generation selection");
+    ToolInstaller.Rollback(home,"Sync");
+    if(ToolInstaller.Installed(home,"Sync")!=old)throw new Exception("Managed rollback");
+    if(!ManagedTools.Shortcut(home,desk,"Sync",old,false,true))throw new Exception("Managed shortcut switched to previous version");
+    if(ToolInstaller.Install(home,"Sync",CancellationToken.None)!=latest||ToolInstaller.Installed(home,"Sync")!=latest)
+      throw new Exception("Managed cached activation");
+    var backup=ToolInstaller.Remove(home,"Sync");
+    if(!Directory.Exists(backup)||Directory.GetDirectories(backup).Length!=2||ToolInstaller.Installed(home,"Sync")!=null)
+      throw new Exception("Managed uninstall must preserve recoverable copies");
+    if(!ManagedTools.Shortcut(home,desk,"Sync",null,true,true)||File.Exists(link))
+      throw new Exception("Managed shortcut removal");
+    if(ToolsAutoEnabled(home))throw new Exception("Auto-update initially opt in");
+  }
   public void Verify(string directory){
     if(tools.Length!=5||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink"}))throw new Exception("Catalog");
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
@@ -495,7 +682,7 @@ sealed class MainPanel : Window {
     downloading=null;Render();
     OpenViewGuide(@"C:\Fixture\View\extension",false);
     if(viewGuide.Visibility!=Visibility.Visible||viewPath.Text!=@"C:\Fixture\View\extension"||!viewPath.IsReadOnly)throw new Exception("View guide");
-    foreach(var width in new[]{460,790}){
+    foreach(var width in new[]{320,790}){
       body.Measure(new Size(width,1200));body.Arrange(new Rect(0,0,width,body.DesiredSize.Height));
       if(viewGuide.ActualWidth>width||search.ActualWidth<90)throw new Exception("Responsive View guide");
     }
@@ -513,12 +700,22 @@ sealed class MainPanel : Window {
        Catalog.ReleaseStatus(fixture,new Version(1,3,36,0))!="релиз на проверке"||
        Catalog.AvailableUpdate(fixture,new Version(1,3,36,0)))throw new Exception("Release status guard");
     VerifyFilters(directory);
+    VerifyManaged(directory);
+    if(UpdateQueue(new[]{fixture},null).Length!=0)throw new Exception("External updates must not be queued");
+    if(!Resources.MergedDictionaries[0].Contains(typeof(System.Windows.Controls.Primitives.ScrollBar)))throw new Exception("Blue scroll skin missing");
     body.Measure(new Size(790,900));body.Arrange(new Rect(0,0,790,body.DesiredSize.Height));body.UpdateLayout();
     check.ApplyTemplate();if(check.Template.FindName("Surface",check)==null)throw new Exception("Style");
-    var bitmap=new RenderTargetBitmap(790,(int)Math.Ceiling(body.DesiredSize.Height),96,96,PixelFormats.Pbgra32);
-    bitmap.Render(body);
-    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
-    using(var f=File.Create(Path.Combine(directory,"hub-preview.png")))png.Save(f);
-    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: five tools, search, usage filters, pinned upgrade visibility and legacy fallbacks, hidden WPF cards and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
+    viewGuide.Visibility=Visibility.Collapsed;
+    var shell=(FrameworkElement)Content;
+    foreach(var width in new[]{320,790}){
+      wideCards=width>=560;Render();
+      int height=width==320?475:660;
+      shell.Measure(new Size(width,height));shell.Arrange(new Rect(0,0,width,height));shell.UpdateLayout();
+      var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+      bitmap.Render(shell);
+      var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+      using(var f=File.Create(Path.Combine(directory,width==320?"hub-preview-narrow.png":"hub-preview.png")))png.Save(f);
+    }
+    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: five tools, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
   }
 }

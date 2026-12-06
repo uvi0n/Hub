@@ -107,11 +107,15 @@ static class Catalog {
     a[0].Target=First(Path.Combine(local,@"Programs\Slot\Slot.exe"));
     a[1].Target=First(Path.Combine(docs,@"Sync\Sync.exe"));
     a[2].Target=LinkPath(docs);
-    string view=Path.Combine(docs,@"Float\extension");
-    var meta=Real(view,true)?Json(LimitText(Path.Combine(view,"manifest.json"),16384)):null;
-    object value, name;
-    if(meta!=null&&meta.TryGetValue("name",out name)&&Object.Equals(name,"View")&&meta.TryGetValue("version",out value)){
-      a[3].Version=Parse(value as string);if(a[3].Version!=null)a[3].Target=view;
+    var parent=Path.GetDirectoryName(docs);
+    var viewCandidates=parent==null?new[]{Path.Combine(docs,@"Float\extension")}:
+      new[]{Path.Combine(parent,@"Downloads\View\extension"),Path.Combine(docs,@"View\extension"),Path.Combine(docs,@"Float\extension")};
+    foreach(var view in viewCandidates){
+      if(!Real(view,true))continue;
+      var candidate=new ToolEntry("View","","","","View",true);
+      if(UseSelected(candidate,Path.Combine(view,"manifest.json"))&&(a[3].Version==null||candidate.Version>a[3].Version)){
+        a[3].Target=candidate.Target;a[3].Version=candidate.Version;
+      }
     }
     a[4].Target=First(Path.Combine(desktop,@"проекты\Blink\Blink.exe"),Path.Combine(docs,@"Blink\Blink.exe"));
     foreach(var item in a){

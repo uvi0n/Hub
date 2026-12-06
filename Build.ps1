@@ -1,11 +1,11 @@
-﻿param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'out'), [switch]$Test)
+param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'out'), [switch]$Test)
 $ErrorActionPreference='Stop'
 $r=$PSScriptRoot
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 [void][IO.Directory]::CreateDirectory($out)
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $payload='/resource:'+(Join-Path $r 'Themes.xaml')+',Hub.Themes.xaml'
-& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:"$out\Hub.exe" /win32manifest:"$r\Hub.manifest" /win32icon:"$r\Hub.ico" $payload ('/resource:'+(Join-Path $r 'Hub.png')+',Hub.Brand.png') /reference:"$fx\WPF\PresentationFramework.dll" /reference:"$fx\WPF\PresentationCore.dll" /reference:"$fx\WPF\WindowsBase.dll" /reference:"$fx\System.Xaml.dll" /reference:"$fx\System.Web.Extensions.dll" "$r\Hub.cs" "$r\HubUpdate.cs" /reference:"$fx\System.IO.Compression.dll" "$r\Catalog.cs" "$r\ToolInstaller.cs"
+& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:"$out\Hub.exe" /win32manifest:"$r\Hub.manifest" /win32icon:"$r\Hub.ico" $payload ('/resource:'+(Join-Path $r 'Hub.png')+',Hub.Brand.png') /reference:"$fx\WPF\PresentationFramework.dll" /reference:"$fx\WPF\PresentationCore.dll" /reference:"$fx\WPF\WindowsBase.dll" /reference:"$fx\System.Xaml.dll" /reference:"$fx\System.Web.Extensions.dll" /reference:"$fx\Microsoft.VisualBasic.dll" "$r\Hub.cs" "$r\HubUpdate.cs" /reference:"$fx\System.IO.Compression.dll" "$r\Catalog.cs" "$r\ToolInstaller.cs" "$r\ManagedTools.cs"
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 if($Test){
  $f=Join-Path $out 'hub-test.txt'
