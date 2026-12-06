@@ -1,0 +1,133 @@
+﻿
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style x:Key="HubButton" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource HubButtonBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource HubText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource HubBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
+            <Border x:Name="Hover" Background="{DynamicResource HubHover}" Opacity="0" CornerRadius="10"/>
+            <Border x:Name="Outline" BorderBrush="{DynamicResource HubAccent}" BorderThickness="1.5" CornerRadius="10" Opacity="0"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".66"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="1"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outline" Property="Opacity" Value="1"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".46"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="HubPrimary" TargetType="Button" BasedOn="{StaticResource HubButton}">
+    <Setter Property="Background" Value="{DynamicResource HubAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource HubOnAccent}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
+  <Style x:Key="HubDanger" TargetType="Button" BasedOn="{StaticResource HubButton}">
+    <Setter Property="Background" Value="{DynamicResource HubStop}"/>
+    <Setter Property="Foreground" Value="{DynamicResource HubOnAccent}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+  </Style>
+  <Style x:Key="HubInput" TargetType="TextBox">
+    <Setter Property="Background" Value="{DynamicResource HubInputBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource HubText}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource HubAccent}"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource HubSelected}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource HubBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Shell" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource HubAccent}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="HubOption" TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource HubText}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="Row" Background="{TemplateBinding Background}" CornerRadius="7" Margin="3,1">
+            <ContentPresenter VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource HubSelected}"/></Trigger>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource HubButtonBg}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource HubSelected}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="HubSelect" TargetType="ComboBox">
+    <Setter Property="Background" Value="{DynamicResource HubInputBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource HubText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource HubBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="11,4,36,4"/>
+    <Setter Property="ItemContainerStyle" Value="{StaticResource HubOption}"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
+            <ToggleButton x:Name="OpenToggle" Focusable="False" ClickMode="Press" Cursor="Hand"
+                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton"><Border Background="Transparent" CornerRadius="10"/></ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                    Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+            <Path x:Name="Arrow" IsHitTestVisible="False" Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource HubDim}"
+                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,13,0"/>
+            <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" Placement="Bottom"
+                   IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
+              <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                      MaxHeight="{TemplateBinding MaxDropDownHeight}" Background="{DynamicResource HubCard}"
+                      BorderBrush="{DynamicResource HubBorder}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,4,0,0">
+                <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource HubDim}"/></Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource HubAccent}"/></Trigger>
+            <Trigger Property="IsDropDownOpen" Value="True">
+              <Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource HubAccent}"/>
+              <Setter TargetName="Arrow" Property="Data" Value="M 0 4 L 4 0 L 8 4"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

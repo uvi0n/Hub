@@ -1,0 +1,17 @@
+﻿param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'out'), [switch]$Test)
+$ErrorActionPreference='Stop'
+$r=$PSScriptRoot
+$out=[IO.Path]::GetFullPath($OutputDirectory)
+[void][IO.Directory]::CreateDirectory($out)
+$fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$payload='/resource:'+(Join-Path $r 'Themes.xaml')+',Hub.Themes.xaml'
+& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:"$out\Hub.exe" /win32manifest:"$r\Hub.manifest" /win32icon:"$r\Hub.ico" $payload /reference:"$fx\WPF\PresentationFramework.dll" /reference:"$fx\WPF\PresentationCore.dll" /reference:"$fx\WPF\WindowsBase.dll" /reference:"$fx\System.Xaml.dll" /reference:"$fx\System.Web.Extensions.dll" "$r\Hub.cs" "$r\HubUpdate.cs" /reference:"$fx\System.IO.Compression.dll" "$r\Catalog.cs" "$r\ToolInstaller.cs"
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+if($Test){
+ $f=Join-Path $out 'hub-test.txt'
+ $p=Start-Process -FilePath "$out\Hub.exe" -ArgumentList @('--self-test',('"'+$out+'"')) -WindowStyle Hidden -PassThru
+ if(!$p.WaitForExit(30000)){Stop-Process -Id $p.Id;throw 'Hub test timed out'}
+ if($p.ExitCode -ne 0){Get-Content -LiteralPath (Join-Path $out 'failure.txt');exit 2}
+ if(!(Test-Path -LiteralPath $f)){throw 'Missing Hub test report'}
+ Get-Content -LiteralPath $f -Encoding UTF8
+}

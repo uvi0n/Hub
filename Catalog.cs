@@ -1,0 +1,141 @@
+﻿using System;
+using System.IO;
+using System.Net;
+using System.Linq;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+
+sealed class ToolEntry {
+  public readonly string Name, Subtitle, Glyph, Accent, Repo;
+  public readonly bool Extension;
+  public string Target, VersionLabel;
+  public Version Version;
+  public ToolEntry(string name,string subtitle,string glyph,string accent,string repo,bool extension=false){
+    Name=name;Subtitle=subtitle;Glyph=glyph;Accent=accent;Repo=repo;Extension=extension;
+  }
+  public string ReleasePage{get{return Repo==null?null:"https://github.com/uvi0n/"+Repo+"/releases";}}
+  public bool Available{get{return Target!=null;}}
+}
+static class Catalog {
+  static bool Real(string path,bool directory){
+    if(String.IsNullOrEmpty(path)||path.StartsWith(@"\\",StringComparison.Ordinal))return false;
+    try{return (directory?Directory.Exists(path):File.Exists(path))&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)==0;}catch{return false;}
+  }
+  static string First(params string[] candidates){return candidates.FirstOrDefault(x=>Real(x,false));}
+  static Version VersionOf(string path){
+    try{var v=FileVersionInfo.GetVersionInfo(path);var n=new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart,v.FilePrivatePart);return n.Major==0&&n.Minor==0&&n.Build==0&&n.Revision==0?null:n;}
+    catch{return null;}
+  }
+  static string LimitText(string file,int max) {
+    if(!Real(file,false))return null;
+    try{
+      using(var f=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
+        if(f.Length>max)return null;
+        using(var reader=new StreamReader(f,Encoding.UTF8,true,1024,false))return reader.ReadToEnd();
+      }
+    }catch{return null;}
+  }
+  static Dictionary<string,object> Json(string text){
+    try{return text==null?null:new JavaScriptSerializer {MaxJsonLength=65536, RecursionLimit=12}.Deserialize<Dictionary<string,object>>(text);}
+    catch{return null;}
+  }
+  static Version Parse(string label){
+    Version v;
+    if(label!=null&&Version.TryParse(label.Trim().TrimStart('v','V'), out v)&&v.Build>=0)return new Version(v.Major,v.Minor,v.Build,Math.Max(0,v.Revision));
+    return null;
+  }
+  static string LinkPath(string docs){
+    string dir=Path.Combine(docs,@"Linc\out");
+    if(!Real(dir,true))return null;
+    try{
+      return Directory.EnumerateDirectories(dir,"release-*",SearchOption.TopDirectoryOnly).Take(64).Where(x=>Real(x,true))
+        .Select(x=>Path.Combine(x,"Link.exe")).Where(x=>Real(x,false))
+        .Where(x=>{try{return FileVersionInfo.GetVersionInfo(x).ProductName=="Link";}catch{return false;}})
+        .Select(x=>new {Path=x,Version=VersionOf(x)}).Where(x=>x.Version!=null)
+        .OrderByDescending(x=>x.Version).Select(x=>x.Path).FirstOrDefault();
+    }catch{return null;}
+  }
+  public static string Pretty(Version version){return version==null?null:version.ToString(version.Revision>0?4:3);}
+  public static ToolEntry[] Read(string docs,string desktop,string local){
+    var a=new[]{
+      new ToolEntry("Slot","Виджеты, обои и рабочий стол","▦","#A2B6FF","Slot"),
+      new ToolEntry("Sync","Экран телефона на компьютере","↔","#90DCCA","Sync"),
+      new ToolEntry("Link","Удалённая помощь с подтверждением","⌁","#8DD8F9","Link"),
+      new ToolEntry("View","Видео из браузера поверх окон","▷","#C1ADF7","View",true),
+      new ToolEntry("Blink","Локальный инструмент Blink","◈","#FFD497","Blink")
+    };
+    a[0].Target=First(Path.Combine(local,@"Programs\Slot\Slot.exe"));
+    a[1].Target=First(Path.Combine(docs,@"Sync\Sync.exe"));
+    a[2].Target=LinkPath(docs);
+    string view=Path.Combine(docs,@"Float\extension");
+    var meta=Real(view,true)?Json(LimitText(Path.Combine(view,"manifest.json"),16384)):null;
+    object value, name;
+    if(meta!=null&&meta.TryGetValue("name",out name)&&Object.Equals(name,"View")&&meta.TryGetValue("version",out value)){
+      a[3].Version=Parse(value as string);if(a[3].Version!=null)a[3].Target=view;
+    }
+    a[4].Target=First(Path.Combine(desktop,@"проекты\Blink\Blink.exe"),Path.Combine(docs,@"Blink\Blink.exe"));
+    foreach(var item in a){
+      if(item.Available&&!item.Extension)item.Version=VersionOf(item.Target);
+      if(item.Available&&item.Name=="Blink"&&item.Version==null)item.Version=Parse(LimitText(Path.Combine(Path.GetDirectoryName(item.Target),"version.txt"),100));
+      // Don't offer to run the known flagged legacy release, even if it is still installed.
+      if(item.Name=="Slot"&&item.Version==new Version(1,3,36,0)){item.Target=null;item.VersionLabel="Эта сборка отключена";continue;}
+      item.VersionLabel=item.Available?(item.Extension?"Файлы расширения":"На этом ПК")+(item.Version==null?"":" · "+Pretty(item.Version)):"Не найдено на этом ПК";
+    }
+    return a;
+  }
+
+  public static bool UseSelected(ToolEntry item,string path){
+    try{
+      if(!Path.IsPathRooted(path)||!Real(path,false))return false;
+      path=Path.GetFullPath(path);
+      if(item.Extension){
+        if(!String.Equals(Path.GetFileName(path),"manifest.json",StringComparison.OrdinalIgnoreCase))return false;
+        var meta=Json(LimitText(path,16384));
+        object name,value;
+        if(meta==null||!meta.TryGetValue("name",out name)||!Object.Equals(name,"View")||
+           !meta.TryGetValue("version",out value))return false;
+        var version=Parse(value as string);var folder=Path.GetDirectoryName(path);
+        if(version==null||!Real(folder,true))return false;
+        item.Target=folder;item.Version=version;
+      }else{
+        if(!String.Equals(Path.GetFileName(path),item.Name+".exe",StringComparison.OrdinalIgnoreCase))return false;
+        var folder=Path.GetDirectoryName(path);
+        if(!Real(folder,true))return false;
+        var version=VersionOf(path);
+        if(item.Name=="Slot"&&version==new Version(1,3,36,0))return false;
+        item.Target=path;item.Version=version;
+      }
+      item.VersionLabel=(item.Extension?"Файлы расширения":"На этом ПК")+(item.Version==null?"":" · "+Pretty(item.Version));
+      return true;
+    }catch{return false;}
+  }
+  public static void ReadSelections(IEnumerable<ToolEntry> tools,string root){
+    foreach(var item in tools){
+      var path=LimitText(Path.Combine(root,item.Name+".path"),4096);
+      if(path!=null)UseSelected(item,path.Trim());
+    }
+  }
+  internal static Version LatestFrom(string json){
+    object value;var parsed=Json(json);
+    return parsed!=null&&parsed.TryGetValue("tag_name",out value)?Parse(value as string):null;
+  }
+  public static Version Latest(string repo,CancellationToken cancel){
+    if(repo!="Slot"&&repo!="Sync"&&repo!="Link"&&repo!="View"&&repo!="Blink")return null;
+    cancel.ThrowIfCancellationRequested();
+    var req=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/uvi0n/"+repo+"/releases/latest");
+    req.AllowAutoRedirect=false;req.Timeout=6000;req.ReadWriteTimeout=6000;req.UserAgent="uvi0n-Hub";
+    req.Accept="application/vnd.github+json";
+    using(cancel.Register(()=>req.Abort()))
+    using(var response=(HttpWebResponse)req.GetResponse()){
+      if(response.StatusCode!=HttpStatusCode.OK||response.ContentLength>65536)return null;
+      using(var source=response.GetResponseStream())using(var bytes=new MemoryStream()){
+        var buf=new byte[4096];int n;
+        while((n=source.Read(buf,0,buf.Length))>0){cancel.ThrowIfCancellationRequested();if(bytes.Length+n>65536)return null;bytes.Write(buf,0,n);}
+        return LatestFrom(Encoding.UTF8.GetString(bytes.ToArray()));
+      }
+    }
+  }
+}
