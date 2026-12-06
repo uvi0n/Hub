@@ -23,7 +23,8 @@ static class ToolInstaller {
     new Package("Link","v0.1.9","Link-Windows-x64.zip","cc2fd40ec1d4546a1d6c19615f0ad7038579b86f20c265346851abc8d28d89e0","Link.exe",1*MiB,true),
     new Package("View","v0.2.4","View-Chrome-Edge.zip","e77742fc995c113616b44e6bb8d807e6a51e4f47ec473b7acd71bf2d7bdd6f60",@"extension\manifest.json",1*MiB,true),
     new Package("Blink","v9.1.4","Blink-Windows-x64.zip","ac0fee7bb8d98dd100a440aeb084e27b5dbe0ede9e34deb2928fc485aeeb8b09",@"Blink\Blink.exe",30*MiB,true),
-    new Package("Mix","v0.1.16","Mix-win-x64.zip","b847f97b8f27af49c353a0822d73a97715d5e440cbd0dab2e349bc0b43d1b243","Mix.Launcher.exe",4*MiB,true)
+    new Package("Mix","v0.1.16","Mix-win-x64.zip","b847f97b8f27af49c353a0822d73a97715d5e440cbd0dab2e349bc0b43d1b243","Mix.Launcher.exe",4*MiB,true),
+    new Package("Space","v0.1.0","Space-Windows-x64.zip","98768944007c38eb91edb56e58273d33006b85947c3dc74470436e088f78b6fe","Space.exe",2*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}

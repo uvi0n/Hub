@@ -2,7 +2,7 @@
 
 <img src="./Hub.png" width="64" alt="Hub">
 
-Каталог Slot, Sync, Link, View, Blink и Mix (только Windows). Не запускает инструменты сам и не меняет их настройки.
+Каталог Slot, Sync, Link, View, Blink, Mix и Space (только Windows). Не запускает инструменты сам и не меняет их настройки.
 
 [![Скачать Hub (Windows 10 / 11 · 64 бита)](branding/download-windows.svg)](https://github.com/uvi0n/Hub/releases/latest/download/Hub-Windows-x64.zip) [![Скачать Hub для Mac (macOS 13+ · Preview)](branding/download-macos.svg)](https://github.com/uvi0n/Hub/releases/download/macos-v0.1.0-preview/Hub-macOS-universal.zip)
 
