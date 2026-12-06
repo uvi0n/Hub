@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.17.0")]
-[assembly: AssemblyFileVersion("0.1.17.0")]
+[assembly: AssemblyVersion("0.1.18.0")]
+[assembly: AssemblyFileVersion("0.1.18.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -132,7 +132,7 @@ sealed class MainPanel : Window {
   readonly StackPanel footerActions=new StackPanel{Orientation=Orientation.Horizontal};
   readonly Border settings;
   readonly ComboBox themePicker=new ComboBox();
-  readonly Button[] filters=new Button[4];
+  readonly Button[] filters=new Button[2];
   StackPanel responsiveFilters;
   Grid responsiveSearch;
   bool changingTheme,lightTheme;
@@ -252,9 +252,9 @@ sealed class MainPanel : Window {
     var filterStrip=new StackPanel{Orientation=Orientation.Horizontal};
     for(int i=0;i<filters.Length;i++){
       int index=i;
-      var chip=Btn(new[]{"Все","Установленные","↓","↑"}[i],()=>filter.SelectedIndex=index);
+      var chip=Btn(new[]{"Все","Установленные"}[i],()=>filter.SelectedIndex=index);
       chip.MinHeight=30;chip.Padding=new Thickness(8,3,8,3);chip.Margin=new Thickness(0,2,4,2);
-      chip.ToolTip=new[]{"Все приложения","Установленные приложения","Можно скачать","С обновлением"}[i];
+      chip.ToolTip=new[]{"Все приложения","Установленные приложения"}[i];
       System.Windows.Automation.AutomationProperties.SetName(chip,(string)chip.ToolTip);
       filterStrip.Children.Add(chip);filters[i]=chip;
     }
@@ -290,7 +290,7 @@ sealed class MainPanel : Window {
     notice.TextWrapping=TextWrapping.NoWrap;notice.TextTrimming=TextTrimming.CharacterEllipsis;
     notice.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=notice});
     var ops=new WrapPanel{Margin=new Thickness(0,5,0,0)};
-    check=Btn("Проверить обновления",async()=>await CheckUpdates(true));
+    check=Btn("Проверить все",async()=>await CheckUpdates(true));
     updateAll=Btn("Обновить все",async()=>await ShowUpdatePreview(null),true);
     footerActions.Children.Add(updateAll);footerActions.Children.Add(check);
     refresh=Btn("Обновить список",()=>{LoadCatalog();Render();});
@@ -612,11 +612,11 @@ sealed class MainPanel : Window {
   void Render(){
     var icon=LineIcon("M14,8 A5,5 0 1 0 15,13 M14,4 V8 H10","HubText");
     icon.Margin=new Thickness(0,0,5,0);
-    var checkLabel=wideCards?"Проверить обновления":"Проверить";
+    var checkLabel=wideCards?"Проверить все":"Проверить";
     var checkBody=new StackPanel{Orientation=Orientation.Horizontal};
     checkBody.Children.Add(icon);checkBody.Children.Add(Text(checkLabel,12,"HubText",true));check.Content=checkBody;
-    check.ToolTip="Проверить обновления в GitHub";
-    System.Windows.Automation.AutomationProperties.SetName(check,"Проверить обновления");
+    check.ToolTip="Сравнить версии Hub и всех приложений каталога с GitHub.";
+    System.Windows.Automation.AutomationProperties.SetName(check,"Проверить обновления всех приложений");
     body.Margin=wideCards?new Thickness(23,16,23,20):new Thickness(13,12,13,16);
     responsiveSearch.Width=wideCards?180:Double.NaN;
     responsiveSearch.HorizontalAlignment=wideCards?HorizontalAlignment.Right:HorizontalAlignment.Stretch;
@@ -829,15 +829,28 @@ sealed class MainPanel : Window {
     System.Windows.Automation.AutomationProperties.SetAutomationId(button,"HubRecoveryRollback");
     recovery.Children.Add(button);
   }
+  static string CatalogCheckSummary(ToolEntry[] entries,Version[] versions,string hubStatus){
+    int done=0,updates=0;var unavailable=new List<string>();
+    for(int i=0;i<entries.Length;i++){
+      var v=versions[i];
+      if(v==null)unavailable.Add(entries[i].Name);
+      else{done++;if(Catalog.AvailableUpdate(entries[i],v))updates++;}
+    }
+    string apps="Приложения: "+done+"/"+entries.Length+" · Обновлений: "+updates;
+    if(unavailable.Count>0)apps+=" · Не проверено: "+String.Join(", ",unavailable);
+    return String.IsNullOrEmpty(hubStatus)?apps:apps+" · "+hubStatus;
+  }
   async Task CheckUpdates(bool manual){
     if(closing||running!=null)return;
     var ct=new CancellationTokenSource();running=ct;check.IsEnabled=false;
-    if(manual)notice.Text="Проверяю версии…";
+    string hubCheck=null;
     try{
+      if(manual){notice.Text="Проверяю Hub и все приложения…";LoadCatalog();Render();}
       var status=manual||automatic.IsChecked==true?await Task.Run(()=>HubUpdate.Check(root,ct.Token,manual),ct.Token):String.Empty;
       if(closing||ct.IsCancellationRequested)return;
-      if(manual||status.IndexOf("загружен",StringComparison.Ordinal)>=0)notice.Text=status;
-    }catch(Exception){if(manual&&!closing&&!ct.IsCancellationRequested)notice.Text="Не удалось проверить обновление Hub.";}
+      if(manual)hubCheck=status;
+      else if(status.IndexOf("загружен",StringComparison.Ordinal)>=0)notice.Text=status;
+    }catch(Exception){if(manual&&!closing&&!ct.IsCancellationRequested)hubCheck="Не удалось проверить обновление Hub.";}
     try{
       if((manual||automaticTools.IsChecked==true)&&!closing&&!ct.IsCancellationRequested){
         var repoTools=tools.Where(t=>t.Repo!=null).ToArray();
@@ -847,6 +860,7 @@ sealed class MainPanel : Window {
             var item=repoTools[i];var version=versions[i];
             checkedVersions[item.Name]=version;
           }
+          if(manual)notice.Text=CatalogCheckSummary(repoTools,versions,hubCheck);
           Render();
         }
       }
@@ -860,6 +874,13 @@ sealed class MainPanel : Window {
       throw new Exception("Filter selection "+filter.SelectedIndex+": got "+String.Join(",",VisibleCards()));
   }
   void VerifyFilters(string dir){
+    if(filters.Length!=2||filters.Any(b=>Equals(b.Content,"↓")||Equals(b.Content,"↑")))
+      throw new Exception("Only All and Installed filters are visible");
+    var only=new ToolEntry("Fixture","","","","Fixture"){Target="fixture.exe",Version=new Version(1,0,0,0)};
+    var erased=new ToolEntry("Offline","","","","Offline");
+    var stat=CatalogCheckSummary(new[]{only,erased},new[]{new Version(1,0,1,0),(Version)null},"Hub status");
+    if(!stat.Contains("1/2")||!stat.Contains("Обновлений: 1")||!stat.Contains("Не проверено: Offline")||!stat.Contains("Hub status"))
+      throw new Exception("All-app check summary must show failures and update count separately");
     var saved=tools;
     var fixture=Path.Combine(dir,"filter-fixture-"+Guid.NewGuid().ToString("N"));
     if(!PreferManaged(new Version(0,1,5,0),new Version(0,1,6,0))||!PreferManaged(new Version(0,1,6,0),new Version(0,1,6,0))||PreferManaged(new Version(0,1,7,0),new Version(0,1,6,0)))throw new Exception("Managed version priority");
