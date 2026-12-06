@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.12.0")]
-[assembly: AssemblyFileVersion("0.1.12.0")]
+[assembly: AssemblyVersion("0.1.13.0")]
+[assembly: AssemblyFileVersion("0.1.13.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;

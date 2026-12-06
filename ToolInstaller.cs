@@ -20,7 +20,7 @@ static class ToolInstaller {
   static readonly Package[] packages={
     new Package("Slot","v1.3.48","Slot.exe","c320a101aa69ed8e0fc40d469123b7489a1b41d43d6df68d201d6f37be9bd676","Slot.exe",4*MiB,false),
     new Package("Sync","v0.1.7","Sync-Windows-x64.zip","586ba7177b4e15448b61368dc52badcf96199479219b0b0c58a89fb1ad4cd8e4","Sync.exe",1*MiB,true),
-    new Package("Link","v0.1.6","Link-Windows-x64.zip","a83fdef74c0ffb40434fa2e796cf4d4a6b9b4584cf87ab6411539106a3887b92","Link.exe",1*MiB,true),
+    new Package("Link","v0.1.8","Link-Windows-x64.zip","b92b3c570acb717f34b26a86a079fac7932327cd592ff9987114a288710f9838","Link.exe",1*MiB,true),
     new Package("View","v0.1.6","View-Chrome-Edge.zip","9ef65600bb4bc93b23bd56edb2161ac6d149fc4a23954f55bc3d67a6e7402a8f",@"extension\manifest.json",1*MiB,true),
     new Package("Blink","v9.1.3","Blink-Windows-x64.zip","b8e2c60380898af46720df7486e8f32d5ab3b37579b87b7ca1c5e845dc6c7deb",@"Blink\Blink.exe",30*MiB,true),
     new Package("Mix","v0.1.7","Mix-win-x64.zip","5f4cc47b13a02e7e36cacaaa3db6a0a553eee057ff35a3cd2d55efb13471ec21","Mix.Launcher.exe",4*MiB,true)
@@ -147,7 +147,7 @@ static class ToolInstaller {
     }
   }
   static string[] Prior(string name){
-    return name=="Link"?new[]{"v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.6","v0.1.5","v0.1.4"}:
+    return name=="Link"?new[]{"v0.1.7","v0.1.6","v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.6","v0.1.5","v0.1.4"}:
            name=="View"?new[]{"v0.1.3","v0.1.2"}:name=="Blink"?new[]{"v9.1.2","v9.1.1"}:
            name=="Slot"?new[]{"v1.3.45","v1.3.35"}:name=="Mix"?new[]{"v0.1.6"}:new string[0];
   }
