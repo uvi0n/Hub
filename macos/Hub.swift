@@ -29,6 +29,8 @@ struct Product: Identifiable {
     var detail: String {
         switch name {
         case "Slot": return "Mac 0.1.0 preview · часы, календарь и заметки"
+        case "Sync": return "Android по USB · для iPhone открывает QuickTime или настройки AirPlay"
+        case "Link": return "Просмотр экрана Windows с согласия · без управления и без хоста на Mac"
         case "View": return "Chrome и Edge · установка из распакованной папки"
         default: return "Публичной сборки для macOS пока нет"
         }
@@ -42,8 +44,8 @@ struct Product: Identifiable {
     }
     static let all: [Product] = [
         .init(name: "Slot", purpose: "Виджеты и рабочий стол", symbol: "square.grid.2x2", tint: Color(hex: 0xA2B6FF), delivery: .preview("v1.3.35", "Slot-macOS-0.1.0-preview.zip")),
-        .init(name: "Sync", purpose: "Экран телефона на компьютере", symbol: "iphone", tint: Color(hex: 0x90DCCA), delivery: .unavailable),
-        .init(name: "Link", purpose: "Удалённая помощь и управление", symbol: "display.2", tint: Color(hex: 0x8DD8F9), delivery: .unavailable),
+        .init(name: "Sync", purpose: "Экран телефона на компьютере", symbol: "iphone", tint: Color(hex: 0x90DCCA), delivery: .preview("macos-v0.1.0-preview", "Sync-macOS-Universal.zip")),
+        .init(name: "Link", purpose: "Удалённая помощь и управление", symbol: "display.2", tint: Color(hex: 0x8DD8F9), delivery: .preview("macos-v0.1.0-preview", "Link-macOS-universal-preview.zip")),
         .init(name: "View", purpose: "Видео поверх других окон", symbol: "pip", tint: Color(hex: 0xC1ADF7), delivery: .extensionZip("v0.1.3", "View-Chrome-Edge.zip")),
         .init(name: "Blink", purpose: "Быстрая передача файлов", symbol: "paperplane", tint: Color(hex: 0xFFD497), delivery: .unavailable),
     ]
@@ -178,9 +180,11 @@ enum Smoke {
         guard let i = arguments.firstIndex(of: "--smoke-report"), i + 1 < arguments.count else { return }
         let products = Product.all
         let configOk = products.map(\.name) == ["Slot", "Sync", "Link", "View", "Blink"]
-            && products.filter { $0.download != nil }.map(\.name) == ["Slot", "View"]
+            && products.filter { $0.download != nil }.map(\.name) == ["Slot", "Sync", "Link", "View"]
             && products.compactMap(\.download).allSatisfy { $0.scheme == "https" && $0.host == "github.com" && $0.pathExtension == "zip" && !$0.path.contains("v1.3.36") }
             && products.first?.download?.lastPathComponent == "Slot-macOS-0.1.0-preview.zip"
+            && products.first(where: { $0.name == "Sync" })?.download?.absoluteString == "https://github.com/uvi0n/Sync/releases/download/macos-v0.1.0-preview/Sync-macOS-Universal.zip"
+            && products.first(where: { $0.name == "Link" })?.download?.absoluteString == "https://github.com/uvi0n/Link/releases/download/macos-v0.1.0-preview/Link-macOS-universal-preview.zip"
             && products.first(where: { $0.name == "View" })?.download?.lastPathComponent == "View-Chrome-Edge.zip"
         let report = configOk ? "PASS: app window and five-product macOS catalog" : "FAIL: invalid macOS catalog"
         let output = URL(fileURLWithPath: arguments[i + 1])
