@@ -12,3 +12,10 @@
 !/ToolInstaller.cs
 !/.gitignore
 !/Hub.png
+!/macos/
+/macos/out/
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/macos-preview.yml
