@@ -196,10 +196,44 @@ static class Catalog {
     object value;var parsed=Json(json);
     return parsed!=null&&parsed.TryGetValue("tag_name",out value)?Parse(value as string):null;
   }
+  internal static string NotesFrom(string json,Version expected){
+    object tag,body,draft,prerelease;
+    var doc=Json(json);
+    if(expected==null||doc==null||!doc.TryGetValue("tag_name",out tag)||!String.Equals(tag as string,"v"+Pretty(expected),StringComparison.Ordinal)||
+       !doc.TryGetValue("draft",out draft)||!Object.Equals(draft,false)||
+       !doc.TryGetValue("prerelease",out prerelease)||!Object.Equals(prerelease,false)||
+       !doc.TryGetValue("body",out body)||!(body is string))return null;
+    string raw=((string)body).Replace("\r\n","\n").Replace('\r','\n');
+    if(String.IsNullOrWhiteSpace(raw))return null;
+    const int limit=4300;
+    bool clipped=raw.Length>limit;
+    if(clipped)raw=raw.Substring(0,Char.IsHighSurrogate(raw[limit-1])?limit-1:limit);
+    var plain=new StringBuilder(raw.Length);
+    foreach(char c in raw){
+      if(c=='\n'||c=='\t'||(!Char.IsControl(c)&&Char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format))
+        plain.Append(c=='\t'?' ':c);
+    }
+    var lines=plain.ToString().Split('\n').Take(65).Select(line=>{
+      string clean=line.Trim();
+      while(clean.StartsWith("#",StringComparison.Ordinal))clean=clean.Substring(1).TrimStart();
+      if(clean.StartsWith("- ",StringComparison.Ordinal)||clean.StartsWith("* ",StringComparison.Ordinal))clean="• "+clean.Substring(2);
+      return clean;
+    }).ToArray();
+    string text=String.Join("\n",lines).Trim();
+    return text.Length==0?null:text+(clipped||plain.ToString().Count(c=>c=='\n')>=65?"\n…":"");
+  }
+  public static string ReleaseNotes(string repo,Version version,CancellationToken cancel){
+    var tag=Pretty(version);
+    if(tag==null)return null;
+    return NotesFrom(FetchRelease(repo,"tags/v"+tag,cancel),version);
+  }
   public static Version Latest(string repo,CancellationToken cancel){
+    return LatestFrom(FetchRelease(repo,"latest",cancel));
+  }
+  static string FetchRelease(string repo,string suffix,CancellationToken cancel){
     if(repo!="Slot"&&repo!="Sync"&&repo!="Link"&&repo!="View"&&repo!="Blink"&&repo!="Mix")return null;
     cancel.ThrowIfCancellationRequested();
-    var req=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/uvi0n/"+repo+"/releases/latest");
+    var req=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/uvi0n/"+repo+"/releases/"+suffix);
     req.AllowAutoRedirect=false;req.Timeout=6000;req.ReadWriteTimeout=6000;req.UserAgent="uvi0n-Hub";
     req.Accept="application/vnd.github+json";
     using(cancel.Register(()=>req.Abort()))
@@ -208,7 +242,7 @@ static class Catalog {
       using(var source=response.GetResponseStream())using(var bytes=new MemoryStream()){
         var buf=new byte[4096];int n;
         while((n=source.Read(buf,0,buf.Length))>0){cancel.ThrowIfCancellationRequested();if(bytes.Length+n>65536)return null;bytes.Write(buf,0,n);}
-        return LatestFrom(Encoding.UTF8.GetString(bytes.ToArray()));
+        return Encoding.UTF8.GetString(bytes.ToArray());
       }
     }
   }

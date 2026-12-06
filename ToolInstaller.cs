@@ -158,17 +158,17 @@ static class ToolInstaller {
       Path.GetFullPath(Path.Combine(root,"tools",name,tag,p.Entry)),
       Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase));
   }
-  public static bool HasPrevious(string root,string name){
-    var p=Find(name);
-    return p!=null&&Tags(p).Count(x=>InstalledAt(root,p,x)!=null)>1;
+  public static string PreviousTag(string root,string name){
+    var p=Find(name);if(p==null)return null;
+    string active;
+    if(Installed(root,name,out active)==null)return null;
+    return Tags(p).SkipWhile(tag=>tag!=active).Skip(1).FirstOrDefault(tag=>InstalledAt(root,p,tag)!=null);
   }
+  public static bool HasPrevious(string root,string name){return PreviousTag(root,name)!=null;}
   public static void Rollback(string root,string name){
-    var p=Find(name);
-    if(p==null||!HasPrevious(root,name))throw new IOException("Нет предыдущей версии.");
-    var app=Path.Combine(root,"tools",name);
-    string tag;Installed(root,name,out tag);
-    var previous=Tags(p).SkipWhile(x=>x!=tag).Skip(1).FirstOrDefault(x=>InstalledAt(root,p,x)!=null);
+    var previous=PreviousTag(root,name);
     if(previous==null)throw new IOException("Нет более ранней версии.");
+    var app=Path.Combine(root,"tools",name);
     string file=Path.Combine(app,"active-rollback");
     if(File.Exists(file)&&(File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)throw new IOException("Недопустимый файл активации.");
     var temp=Path.Combine(app,"active-"+Guid.NewGuid().ToString("N"));

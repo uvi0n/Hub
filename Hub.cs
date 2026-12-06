@@ -119,6 +119,12 @@ sealed class MainPanel : Window {
   readonly StackPanel body=new StackPanel{Margin=new Thickness(25,16,25,22)};
   readonly StackPanel list=new StackPanel();
   readonly StackPanel externalList=new StackPanel{Margin=new Thickness(0,9,0,9)};
+  readonly StackPanel previewContent=new StackPanel();
+  readonly Border preview;
+  readonly WrapPanel recovery=new WrapPanel{Margin=new Thickness(0,0,0,7)};
+  readonly HashSet<string> launching=new HashSet<string>(StringComparer.Ordinal);
+  CancellationTokenSource readingNotes;
+  string recoveryApp;
   readonly TextBlock notice=new TextBlock();
   readonly TextBox search=new TextBox();
   readonly ComboBox filter=new ComboBox();
@@ -135,11 +141,12 @@ sealed class MainPanel : Window {
   readonly string[] keys={"HubWindow","HubCard","HubInputBg","HubButtonBg","HubBorder","HubText","HubDim","HubAccent","HubOnAccent","HubStop","HubSelected","HubHover"};
   readonly string[] colors={"#0E1320","#171F30","#101725","#24314B","#2B3853","#EEF4FF","#A6B6D4","#ADC3FF","#111D39","#FFC0C8","#32446B","#18FFFFFF"};
 
-  public MainPanel(string root,bool test) {
+  public MainPanel(string root,bool test,bool isolated=false) {
     this.root=root;
     docs=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    if(isolated)docs=desk=local=Path.Combine(root,"fixture-only");
     toolRoot=test||Directory.Exists(Path.Combine(root,"tools"))?root:Path.Combine(local,"Programs","Hub");
     Title="Hub · Мои приложения"; Width=850; Height=735; MinWidth=320; MinHeight=330;
     WindowStartupLocation=WindowStartupLocation.CenterScreen; UseLayoutRounding=true;
@@ -221,7 +228,7 @@ sealed class MainPanel : Window {
     var ops=new WrapPanel{Margin=new Thickness(0,5,0,0)};
     var quick=new WrapPanel();
     check=Btn("Проверить обновления",async()=>await CheckUpdates(true),true);quick.Children.Add(check);
-    updateAll=Btn("Обновить все",async()=>await UpdateTools(null,false),true);quick.Children.Add(updateAll);
+    updateAll=Btn("Обновить все",async()=>await ShowUpdatePreview(null),true);quick.Children.Add(updateAll);
     updateAll.ToolTip="Обновить приложения, скачанные через Hub, из проверенных пакетов.";ToolTipService.SetShowOnDisabled(updateAll,true);
     automaticTools.Content="Автообновление приложений Hub";
     automaticTools.IsChecked=ToolsAutoEnabled(root);
@@ -242,7 +249,10 @@ sealed class MainPanel : Window {
     automatic.VerticalAlignment=VerticalAlignment.Center;automatic.Margin=new Thickness(10,4,0,4);
     automatic.SetResourceReference(Control.ForegroundProperty,"HubText");ops.Children.Add(automatic);
     update.Children.Add(ops);
-    body.Children.Add(quick);body.Children.Add(notice);body.Children.Add(list);body.Children.Add(viewGuide);body.Children.Add(externalList);
+    preview=Frame(previewContent,new Thickness(14,12,14,12));
+    preview.Visibility=Visibility.Collapsed;
+    body.Children.Add(quick);body.Children.Add(notice);body.Children.Add(recovery);body.Children.Add(preview);
+    body.Children.Add(list);body.Children.Add(viewGuide);body.Children.Add(externalList);
     body.Children.Add(Frame(update,new Thickness(14,10,14,12)));
     automatic.Click+=(s,e)=>{
       try{
@@ -256,6 +266,7 @@ sealed class MainPanel : Window {
     PreviewKeyDown+=(s,e)=>{
       if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control){search.Focus();search.SelectAll();e.Handled=true;}
       else if(e.Key==Key.Escape&&search.IsKeyboardFocusWithin&&search.Text.Length>0){search.Clear();e.Handled=true;}
+      else if(e.Key==Key.Escape&&preview.Visibility==Visibility.Visible){ClosePreview();e.Handled=true;}
     };
     LoadCatalog();Render();
     SizeChanged+=(s,e)=>{bool wide=e.NewSize.Width>=560;if(wide!=wideCards){wideCards=wide;Render();}};
@@ -265,7 +276,7 @@ sealed class MainPanel : Window {
       if(!closing){timer.Interval=TimeSpan.FromHours(4);timer.Start();}
     };
     if(!test)Loaded+=(s,e)=>timer.Start();
-    Closed+=(s,e)=>{closing=true;timer.Stop();if(running!=null)running.Cancel();if(installing!=null)installing.Cancel();};
+    Closed+=(s,e)=>{closing=true;timer.Stop();ClosePreview();if(running!=null)running.Cancel();if(installing!=null)installing.Cancel();};
   }
   static void StyleText(TextBlock t,double size,string tone,bool bold){
     t.FontSize=size;t.FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal;t.TextWrapping=TextWrapping.Wrap;
@@ -292,10 +303,70 @@ sealed class MainPanel : Window {
   static ToolEntry[] UpdateQueue(IEnumerable<ToolEntry> entries,string only){
     return entries.Where(x=>x.Available&&PinnedUpdate(x)!=null&&(only==null||x.Name==only)).ToArray();
   }
-  async Task UpdateTools(string only,bool auto){
+  void ClosePreview(){
+    var pending=readingNotes;readingNotes=null;
+    if(pending!=null)pending.Cancel();
+    preview.Visibility=Visibility.Collapsed;previewContent.Children.Clear();
+  }
+  Button RenderPreview(ToolEntry[] batch,IDictionary<string,TextBlock> descriptions,Action confirm){
+    previewContent.Children.Clear();
+    previewContent.Children.Add(Text("Что изменилось",19,"HubText",true));
+    previewContent.Children.Add(Text("Официальные заметки к проверенным версиям. Обновление ещё не скачивается.",13,"HubDim",false));
+    var notesList=new StackPanel();
+    foreach(var entry in batch){
+      var title=Text(entry.Name+"  "+Catalog.Pretty(entry.Version)+" → "+Catalog.Pretty(PinnedUpdate(entry)),14,"HubText",true);
+      title.Margin=new Thickness(0,8,0,2);notesList.Children.Add(title);
+      var text=Text("Загружаю описание релиза с GitHub…",13,"HubDim",false);
+      descriptions.Add(entry.Name,text);notesList.Children.Add(text);
+    }
+    previewContent.Children.Add(new ScrollViewer{Content=notesList,MaxHeight=235,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+    var buttons=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+    var agree=Btn(batch.Length>1?"Установить обновления":"Установить обновление",confirm,true);
+    agree.IsEnabled=false;
+    System.Windows.Automation.AutomationProperties.SetAutomationId(agree,"HubUpdatePreviewConfirm");
+    buttons.Children.Add(agree);buttons.Children.Add(Btn("Отмена",ClosePreview));
+    previewContent.Children.Add(buttons);preview.Visibility=Visibility.Visible;return agree;
+  }
+  void ScrollToUpdatePreview(){
+    Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{
+      if(!closing&&preview.Visibility==Visibility.Visible)preview.BringIntoView();
+    }));
+  }
+  static string NotesDisplay(string value){
+    return String.IsNullOrEmpty(value)?"Заметок для этой версии нет или GitHub недоступен. Можно продолжить с проверенным пакетом.":value;
+  }
+  async Task ShowUpdatePreview(string only){
     if(closing||installing!=null)return;
     LoadCatalog();
-    var batch=UpdateQueue(tools,only).Where(x=>!auto||!File.Exists(Path.Combine(toolRoot,"tools",x.Name,"active-rollback"))).ToArray();
+    var batch=UpdateQueue(tools,only);
+    ClosePreview();
+    if(batch.Length==0){notice.Text="Нет проверенных обновлений для приложений из Hub.";Render();return;}
+    var selected=new HashSet<string>(batch.Select(x=>x.Name),StringComparer.Ordinal);
+    var descriptions=new Dictionary<string,TextBlock>(StringComparer.Ordinal);
+    var agree=RenderPreview(batch,descriptions,async()=>{
+      if(closing||installing!=null)return;
+      ClosePreview();await UpdateTools(only,false,selected);
+    });
+    var token=new CancellationTokenSource();readingNotes=token;
+    ScrollToUpdatePreview();
+    try{
+      var notes=await Task.WhenAll(batch.Select(entry=>Task.Run(()=>{
+        try{return Catalog.ReleaseNotes(entry.Repo,PinnedUpdate(entry),token.Token);}catch{return null;}
+      },token.Token)));
+      if(closing||readingNotes!=token||token.IsCancellationRequested)return;
+      for(int i=0;i<batch.Length;i++)descriptions[batch[i].Name].Text=NotesDisplay(notes[i]);
+    }catch(OperationCanceledException){}
+    finally{
+      if(readingNotes==token){readingNotes=null;agree.IsEnabled=true;}
+      token.Dispose();
+    }
+  }
+  async Task UpdateTools(string only,bool auto,ISet<string> reviewed=null){
+    if(closing||installing!=null)return;
+    LoadCatalog();
+    if(auto&&preview.Visibility==Visibility.Visible)return;
+    var batch=UpdateQueue(tools,only).Where(x=>auto?!File.Exists(Path.Combine(toolRoot,"tools",x.Name,"active-rollback")):
+      reviewed!=null&&reviewed.Contains(x.Name)).ToArray();
     if(batch.Length==0){if(!auto)notice.Text="Нет проверенных обновлений для приложений, установленных через Hub. Внешние установки обновляются отдельно.";Render();return;}
     var token=new CancellationTokenSource();installing=token;automaticBatch=auto;
     var done=new List<string>();var fail=new List<string>();bool viewChanged=false;
@@ -315,7 +386,10 @@ sealed class MainPanel : Window {
           if(entry.Extension)viewChanged=true;
         }catch(Exception e){
           if(token.IsCancellationRequested)break;
-          fail.Add(entry.Name+": "+e.Message);
+          var active=ToolInstaller.Installed(toolRoot,entry.Name);
+          bool unchanged=String.Equals(active,entry.Target,StringComparison.OrdinalIgnoreCase);
+          if(!unchanged&&ToolInstaller.HasPrevious(toolRoot,entry.Name))recoveryApp=entry.Name;
+          fail.Add(entry.Name+": "+e.Message+(unchanged?" Текущая версия не переключалась.":String.Empty));
         }
       }
     }finally{
@@ -334,6 +408,7 @@ sealed class MainPanel : Window {
   }
   async Task InstallTool(ToolEntry entry) {
     if(closing||installing!=null)return;
+    ClosePreview();
     var c=new CancellationTokenSource();installing=c;downloading=entry.Name;downloadStatus="Скачиваю…";
     notice.Text="Скачиваю "+entry.Name+" "+ToolInstaller.KnownVersion(entry.Name)+" и проверяю пакет…";Render();
     try{
@@ -414,12 +489,18 @@ sealed class MainPanel : Window {
     LoadCatalog();Render();
   }
   void RollbackTool(ToolEntry entry){
-    if(installing!=null||!entry.Managed)return;
+    if(installing!=null||entry==null||!entry.Managed)return;
+    LoadCatalog();
+    entry=tools.FirstOrDefault(x=>x.Name==entry.Name&&x.Managed);
+    if(entry==null||ToolInstaller.PreviousTag(toolRoot,entry.Name)==null){recoveryApp=null;Render();return;}
     try{
       ToolInstaller.Rollback(toolRoot,entry.Name);
       var previous=ToolInstaller.Installed(toolRoot,entry.Name);
       if(!entry.Extension)try{ManagedTools.Shortcut(toolRoot,desk,entry.Name,previous,false,true);}catch{}
-      notice.Text=entry.Name+": выбрана предыдущая версия. "+(entry.Extension?"Переподключи папку в браузере.":"Запущенное окно не изменилось.");
+      string tag;ToolInstaller.Installed(toolRoot,entry.Name,out tag);
+      recoveryApp=null;
+      notice.Text=entry.Name+" "+Catalog.Pretty(Catalog.Parse(tag))+" выбрана. "+(entry.Extension?
+        "Переподключи папку в браузере.":"Если приложение открыто, закрой его сам и запусти из Hub.");
     }catch(Exception e){notice.Text=e.Message;}
     LoadCatalog();Render();
   }
@@ -440,7 +521,7 @@ sealed class MainPanel : Window {
   void Render(){
     check.Content=wideCards?"Проверить обновления":"Проверить";check.ToolTip="Проверить обновления в GitHub";
     body.Margin=wideCards?new Thickness(25,16,25,22):new Thickness(13,12,13,16);
-    list.Children.Clear();downloadText=null;
+    list.Children.Clear();downloadText=null;RenderRecovery();
     var q=Catalog.Terms(search.Text);
     var mode=(CatalogFilter)Math.Max(0,filter.SelectedIndex);
     var entries=tools??new ToolEntry[0];
@@ -476,9 +557,13 @@ sealed class MainPanel : Window {
       var reset=new MenuItem{Header="Сбросить выбранный путь"};
       reset.Click+=(a,b)=>ForgetLocal(tool);adjust.Items.Add(reset);
       if(tool.Managed){
-        if(ToolInstaller.HasPrevious(toolRoot,tool.Name)){
-          var rollback=new MenuItem{Header="Выбрать предыдущую версию"};
-          rollback.Click+=(a,b)=>RollbackTool(tool);adjust.Items.Add(rollback);
+        var previous=ToolInstaller.PreviousTag(toolRoot,tool.Name);
+        if(previous!=null&&downloading!=tool.Name){
+          var rollback=Btn("Откатить",()=>RollbackTool(tool));
+          rollback.IsEnabled=installing==null;
+          rollback.ToolTip="Выбрать версию "+Catalog.Pretty(Catalog.Parse(previous))+"; текущее окно не закрывается";
+          System.Windows.Automation.AutomationProperties.SetName(rollback,"Откатить "+tool.Name);
+          actions.Children.Add(rollback);
         }
         var remove=new MenuItem{Header="Удалить из Hub…"};
         remove.Click+=(a,b)=>RemoveTool(tool);adjust.Items.Add(remove);
@@ -490,8 +575,8 @@ sealed class MainPanel : Window {
       if(tool.Extension)main.ToolTip="Показать шаги установки View для Brave, Chrome или Edge";
       if(downloading==tool.Name)actions.Children.Add(Btn("Отменить",()=>{if(installing!=null)installing.Cancel();}));
       else if(pin!=null){
-        var update=Btn("Обновить",async()=>await UpdateTools(tool.Name,false));
-        update.IsEnabled=installing==null;update.ToolTip="Скачать проверенную версию "+Catalog.Pretty(pin)+" в отдельную папку";
+        var update=Btn("Обновить",async()=>await ShowUpdatePreview(tool.Name));
+        update.IsEnabled=installing==null;update.ToolTip="Что изменилось в "+Catalog.Pretty(pin)+" перед установкой";
         actions.Children.Add(update);
         var releases=new MenuItem{Header="Релизы на GitHub"};
         releases.Click+=(a,b)=>OpenUrl(tool.ReleasePage);adjust.Items.Add(releases);
@@ -594,9 +679,38 @@ sealed class MainPanel : Window {
       if(safe.Extension){OpenViewGuide(safe.Target,true);return;}
       var start=new ProcessStartInfo(safe.Target){UseShellExecute=true};
       start.WorkingDirectory=Path.GetDirectoryName(safe.Target);
-      Process.Start(start);
-
-    }catch{notice.Text="Не удалось открыть "+safe.Name+".";}
+      var process=Process.Start(start);
+      if(process==null){ShowLaunchFailure(safe);return;}
+      if(safe.Managed&&ToolInstaller.HasPrevious(toolRoot,safe.Name)&&launching.Add(safe.Name))WatchLaunch(process,safe);
+      else process.Dispose();
+    }catch{ShowLaunchFailure(safe);}
+  }
+  async void WatchLaunch(Process process,ToolEntry entry){
+    try{
+      bool failed=await Task.Run(()=>{using(process)return process.WaitForExit(3500)&&process.ExitCode!=0;});
+      if(!closing&&failed)ShowLaunchFailure(entry);
+    }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+    finally{launching.Remove(entry.Name);}
+  }
+  void ShowLaunchFailure(ToolEntry failed){
+    LoadCatalog();
+    var current=tools.FirstOrDefault(x=>x.Name==failed.Name);
+    if(current!=null&&!String.Equals(current.Target,failed.Target,StringComparison.OrdinalIgnoreCase))return;
+    recoveryApp=current!=null&&current.Managed?current.Name:null;
+    notice.Text="Не удалось открыть "+failed.Name+(failed.Version==null?"":" "+Catalog.Pretty(failed.Version))+".";
+    Render();
+  }
+  void RenderRecovery(){
+    recovery.Children.Clear();
+    if(String.IsNullOrEmpty(recoveryApp)||tools==null)return;
+    var current=tools.FirstOrDefault(x=>x.Name==recoveryApp&&x.Managed);
+    if(current==null)return;
+    var previous=ToolInstaller.PreviousTag(toolRoot,current.Name);
+    if(previous==null)return;
+    var button=Btn("Откатить "+current.Name+" до "+Catalog.Pretty(Catalog.Parse(previous)),()=>RollbackTool(current),true);
+    button.IsEnabled=installing==null;
+    System.Windows.Automation.AutomationProperties.SetAutomationId(button,"HubRecoveryRollback");
+    recovery.Children.Add(button);
   }
   async Task CheckUpdates(bool manual){
     if(closing||running!=null)return;
@@ -717,7 +831,75 @@ sealed class MainPanel : Window {
       throw new Exception("Managed shortcut removal");
     if(ToolsAutoEnabled(home))throw new Exception("Auto-update initially opt in");
   }
+  static void SaveUpdatePreview(MainPanel panel,string directory,string name,int width){
+    panel.wideCards=width>=560;
+    panel.Render();
+    var rootVisual=(FrameworkElement)panel.Content;
+    rootVisual.Measure(new Size(width,840));rootVisual.Arrange(new Rect(0,0,width,840));
+    rootVisual.UpdateLayout();
+    var image=new RenderTargetBitmap(width,840,96,96,PixelFormats.Pbgra32);
+    image.Render(rootVisual);
+    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+    using(var file=File.Create(Path.Combine(directory,name)))png.Save(file);
+  }
+  static void VerifyUpdateUX(string directory){
+    var expected=new Version(0,1,7,0);
+    const string json="{\"tag_name\":\"v0.1.7\",\"draft\":false,\"prerelease\":false,\"body\":\"## Исправления\\n- Пункт https://example.invalid\\n<script>не запускать</script>\\u202e\"}";
+    var text=Catalog.NotesFrom(json,expected);
+    if(text==null||!text.StartsWith("Исправления\n• Пункт ",StringComparison.Ordinal)||text.IndexOf('\u202e')>=0||
+       Catalog.NotesFrom(json, new Version(0,1,8,0))!=null||Catalog.NotesFrom(json.Replace("v0.1.7","vv0.1.7"),expected)!=null||
+       Catalog.NotesFrom(json.Replace("\"draft\":false","\"draft\":true"),expected)!=null||
+       Catalog.NotesFrom(json.Replace("\"prerelease\":false","\"prerelease\":true"),expected)!=null)
+      throw new Exception("Plain notes, exact stable release only");
+    if(!NotesDisplay(null).Contains("проверенным пакетом"))throw new Exception("Offline notes fallback");
+    var profile=Path.Combine(directory,"update-ux-fixture-"+Guid.NewGuid().ToString("N"));
+    var old=Path.Combine(profile,@"tools\Sync\v0.1.4\Sync.exe");
+    var current=Path.Combine(profile,"tools","Sync","v"+ToolInstaller.KnownVersion("Sync"),"Sync.exe");
+    Directory.CreateDirectory(Path.GetDirectoryName(old));
+    Directory.CreateDirectory(Path.GetDirectoryName(current));
+    File.Copy(Assembly.GetExecutingAssembly().Location,old);
+    bool interrupted=false;
+    try{ToolInstaller.Install(profile,"Sync",CancellationToken.None);}catch(IOException){interrupted=true;}
+    if(!interrupted||ToolInstaller.Installed(profile,"Sync")!=old||ToolInstaller.HasPrevious(profile,"Sync"))
+      throw new Exception("Failed pre-switch install must keep active old version without bogus rollback");
+    var fixture=new MainPanel(profile,true,true);
+    try{
+      var app=fixture.tools.Single(x=>x.Name=="Sync");
+      int approved=0;var descriptions=new Dictionary<string,TextBlock>();
+      var agree=fixture.RenderPreview(new[]{app},descriptions,()=>approved++);
+      if(agree.IsEnabled||fixture.preview.Visibility!=Visibility.Visible||approved!=0)
+        throw new Exception("Update cannot start before notes and approval");
+      var note=descriptions["Sync"];note.Text=NotesDisplay(text);
+      if(note.Text!=text||note.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any())throw new Exception("Notes must be plain, inert text");
+      var wrapper=(WrapPanel)fixture.previewContent.Children[fixture.previewContent.Children.Count-1];
+      ((Button)wrapper.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if(fixture.preview.Visibility!=Visibility.Collapsed||approved!=0)throw new Exception("Cancel must not install");
+      descriptions.Clear();agree=fixture.RenderPreview(new[]{app},descriptions,()=>approved++);
+      descriptions["Sync"].Text="• Восстановили запуск приложения при отключённой камере.\n• Улучшили обработку ошибок Bluetooth.";
+      agree.IsEnabled=true;
+      SaveUpdatePreview(fixture,directory,"hub-update-review.png",320);
+      SaveUpdatePreview(fixture,directory,"hub-update-review-wide.png",790);
+      agree.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if(approved!=1)throw new Exception("Manual confirmation not routed");
+      fixture.ClosePreview();
+      File.Copy(old,current);
+      fixture.LoadCatalog();fixture.Render();
+      if(ToolInstaller.PreviousTag(profile,"Sync")!="v0.1.4")throw new Exception("Safe predecessor missing");
+      fixture.ShowLaunchFailure(fixture.tools.Single(x=>x.Name=="Sync"));
+      var rollback=fixture.recovery.Children.OfType<Button>().SingleOrDefault();
+      if(rollback==null||!Object.Equals(rollback.Content,"Откатить Sync до 0.1.4"))
+        throw new Exception("Failure did not surface accessible rollback");
+      SaveUpdatePreview(fixture,directory,"hub-update-recovery.png",790);
+      rollback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if(ToolInstaller.Installed(profile,"Sync")!=old||!File.Exists(current)||fixture.recovery.Children.Count!=0||
+         ToolInstaller.PreviousTag(profile,"Sync")!=null)
+        throw new Exception("Rollback must switch activation, preserve both binaries, and hide nonexistent older version");
+      fixture.ShowLaunchFailure(fixture.tools.Single(x=>x.Name=="Sync"));
+      if(fixture.recovery.Children.Count!=0)throw new Exception("Cannot roll back without a safe previous version");
+    }finally{fixture.Close();}
+  }
   public void Verify(string directory){
+    VerifyUpdateUX(directory);
     if(tools.Length!=6||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink","Mix"}))throw new Exception("Catalog");
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
     if(HubUpdate.ExactRelease(new Version(0,1,7,0))!="https://github.com/uvi0n/Hub/releases/download/v0.1.7/"||HubUpdate.ExactRelease(new Version(0,1,7,8))!=null)throw new Exception("Exact update URLs");
@@ -796,6 +978,6 @@ sealed class MainPanel : Window {
     cardsBitmap.Render(shell);
     var cardsPng=new PngBitmapEncoder();cardsPng.Frames.Add(BitmapFrame.Create(cardsBitmap));
     using(var file=File.Create(Path.Combine(directory,"hub-project-icons.png")))cardsPng.Save(file);
-    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: six original project icons, six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
+    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: exact official notes preview, manual acknowledgment, failure recovery button, six original project icons, six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
   }
 }
