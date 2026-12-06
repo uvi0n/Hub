@@ -20,14 +20,29 @@ sealed class ToolEntry {
   public string ReleasePage{get{return Repo==null?null:"https://github.com/uvi0n/"+Repo+"/releases";}}
   public bool Available{get{return Target!=null;}}
 }
+sealed class ExternalProject {
+  public readonly string Name, Subtitle, Url;
+  public ExternalProject(string name,string subtitle,string url){Name=name;Subtitle=subtitle;Url=url;}
+}
 static class Catalog {
+  public static ExternalProject[] External(){
+    return new[]{
+      new ExternalProject("zapret-discord-youtube","Проект Flowseal для Discord и YouTube","https://github.com/Flowseal/zapret-discord-youtube"),
+      new ExternalProject("tg-ws-proxy","Прокси для Telegram от Flowseal","https://github.com/Flowseal/tg-ws-proxy")
+    };
+  }
+  public static bool Matches(ExternalProject entry,string[] terms){
+    var contents=Fold(entry.Name+" "+entry.Subtitle);
+    return terms.All(t=>contents.IndexOf(t,StringComparison.Ordinal)>=0);
+  }
 
   static readonly Dictionary<string,string> Aliases=new Dictionary<string,string>(StringComparer.Ordinal){
     {"Slot","слот виджеты обои wallpaper widgets часы календарь музыка плеер рабочий стол"},
     {"Sync","синк айфон iphone ipad айпад android андроид телефон зеркалирование трансляция airplay usb type-c"},
     {"Link","линк linc anydesk энидеск удалёнка удаленка дистанционно помощь управление"},
     {"View","вью float ютуб ютьюб youtube дота dota видео браузер pip picture картинка поверх окно"},
-    {"Blink","блинк файлы передача обмен file файл поделиться share отправка"}
+    {"Blink","блинк файлы передача обмен file файл поделиться share отправка"},
+    {"Mix","микс микшер звук громкость volume audio spotify спотифай дискорд discord наушники"}
   };
   static readonly char[] Separators={' ', '\t', '\r', '\n', ',', ';', '/', '\\'};
   static string Fold(string s){return (s??"").ToLowerInvariant().Replace('ё','е');}
@@ -95,6 +110,14 @@ static class Catalog {
         .OrderByDescending(x=>x.Version).Select(x=>x.Path).FirstOrDefault();
     }catch{return null;}
   }
+  static string MixVersionPath(string path){
+    if(String.IsNullOrEmpty(path))return null;
+    return Path.Combine(Path.GetDirectoryName(path),"Mix.exe");
+  }
+  public static Version InstalledVersion(string name,string target){
+    if(name=="Mix")return VersionOf(MixVersionPath(target));
+    return name=="Blink"?BlinkVersion(target):VersionOf(target);
+  }
   public static string Pretty(Version version){return version==null?null:version.ToString(version.Revision>0?4:3);}
   public static ToolEntry[] Read(string docs,string desktop,string local){
     var a=new[]{
@@ -102,7 +125,8 @@ static class Catalog {
       new ToolEntry("Sync","Экран телефона на компьютере","↔","#90DCCA","Sync"),
       new ToolEntry("Link","Удалённая помощь с подтверждением","⌁","#8DD8F9","Link"),
       new ToolEntry("View","Видео из браузера поверх окон","▷","#C1ADF7","View",true),
-      new ToolEntry("Blink","Локальный инструмент Blink","◈","#FFD497","Blink")
+      new ToolEntry("Blink","Локальный инструмент Blink","◈","#FFD497","Blink"),
+      new ToolEntry("Mix","Громкость по приложениям","♫","#80E0D0","Mix")
     };
     a[0].Target=First(Path.Combine(local,@"Programs\Slot\Slot.exe"));
     a[1].Target=First(Path.Combine(docs,@"Sync\Sync.exe"));
@@ -118,9 +142,11 @@ static class Catalog {
       }
     }
     a[4].Target=First(Path.Combine(desktop,@"проекты\Blink\Blink.exe"),Path.Combine(docs,@"Blink\Blink.exe"));
+    var mix=Path.Combine(local,@"Programs\Mix");
+    if(Real(mix,true)&&Real(Path.Combine(mix,"Mix.exe"),false))
+      a[5].Target=First(Path.Combine(mix,"Mix.Launcher.exe"),Path.Combine(mix,"Mix.exe"));
     foreach(var item in a){
-      if(item.Available&&!item.Extension)item.Version=VersionOf(item.Target);
-      if(item.Available&&item.Name=="Blink")item.Version=BlinkVersion(item.Target);
+      if(item.Available&&!item.Extension)item.Version=InstalledVersion(item.Name,item.Target);
       // Don't offer to run the known flagged legacy release, even if it is still installed.
       if(item.Name=="Slot"&&item.Version==new Version(1,3,36,0)){item.Target=null;item.VersionLabel="Эта сборка отключена";continue;}
       item.VersionLabel=item.Available?(item.Extension?"Файлы расширения":"На этом ПК")+(item.Version==null?"":" · "+Pretty(item.Version)):"Не найдено на этом ПК";
@@ -142,10 +168,16 @@ static class Catalog {
         if(version==null||!Real(folder,true))return false;
         item.Target=folder;item.Version=version;
       }else{
-        if(!String.Equals(Path.GetFileName(path),item.Name+".exe",StringComparison.OrdinalIgnoreCase))return false;
+        bool mixLauncher=item.Name=="Mix"&&String.Equals(Path.GetFileName(path),"Mix.Launcher.exe",StringComparison.OrdinalIgnoreCase);
+        if(!mixLauncher&&!String.Equals(Path.GetFileName(path),item.Name+".exe",StringComparison.OrdinalIgnoreCase))return false;
+        if(mixLauncher&&!Real(MixVersionPath(path),false))return false;
         var folder=Path.GetDirectoryName(path);
         if(!Real(folder,true))return false;
-        var version=item.Name=="Blink"?BlinkVersion(path):VersionOf(path);
+        if(item.Name=="Mix"&&!mixLauncher){
+          var updater=Path.Combine(folder,"Mix.Launcher.exe");
+          if(Real(updater,false))path=updater;
+        }
+        var version=InstalledVersion(item.Name,path);
         if(item.Name=="Slot"&&version==new Version(1,3,36,0))return false;
         item.Target=path;item.Version=version;
       }
@@ -165,7 +197,7 @@ static class Catalog {
     return parsed!=null&&parsed.TryGetValue("tag_name",out value)?Parse(value as string):null;
   }
   public static Version Latest(string repo,CancellationToken cancel){
-    if(repo!="Slot"&&repo!="Sync"&&repo!="Link"&&repo!="View"&&repo!="Blink")return null;
+    if(repo!="Slot"&&repo!="Sync"&&repo!="Link"&&repo!="View"&&repo!="Blink"&&repo!="Mix")return null;
     cancel.ThrowIfCancellationRequested();
     var req=(HttpWebRequest)WebRequest.Create("https://api.github.com/repos/uvi0n/"+repo+"/releases/latest");
     req.AllowAutoRedirect=false;req.Timeout=6000;req.ReadWriteTimeout=6000;req.UserAgent="uvi0n-Hub";

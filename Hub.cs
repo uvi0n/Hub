@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.9.0")]
-[assembly: AssemblyFileVersion("0.1.9.0")]
+[assembly: AssemblyVersion("0.1.10.0")]
+[assembly: AssemblyFileVersion("0.1.10.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -44,7 +44,7 @@ static class HubApp {
       string dir=args[1];
       try{
         Directory.CreateDirectory(dir);
-        foreach(var name in new[]{"Slot","Sync","Link","View","Blink"}){
+        foreach(var name in new[]{"Slot","Sync","Link","View","Blink","Mix"}){
           string installed=ToolInstaller.Install(dir,name,CancellationToken.None);
           if(installed!=ToolInstaller.Installed(dir,name))throw new IOException(name+" not installed");
           if(installed!=ToolInstaller.Install(dir,name,CancellationToken.None))throw new IOException(name+" installed twice");
@@ -103,6 +103,7 @@ sealed class MainPanel : Window {
   readonly string root, docs, desk, local, toolRoot;
   readonly StackPanel body=new StackPanel{Margin=new Thickness(25,16,25,22)};
   readonly StackPanel list=new StackPanel();
+  readonly StackPanel externalList=new StackPanel{Margin=new Thickness(0,9,0,9)};
   readonly TextBlock notice=new TextBlock();
   readonly TextBox search=new TextBox();
   readonly ComboBox filter=new ComboBox();
@@ -226,7 +227,7 @@ sealed class MainPanel : Window {
     automatic.VerticalAlignment=VerticalAlignment.Center;automatic.Margin=new Thickness(10,4,0,4);
     automatic.SetResourceReference(Control.ForegroundProperty,"HubText");ops.Children.Add(automatic);
     update.Children.Add(ops);
-    body.Children.Add(quick);body.Children.Add(notice);body.Children.Add(list);body.Children.Add(viewGuide);
+    body.Children.Add(quick);body.Children.Add(notice);body.Children.Add(list);body.Children.Add(viewGuide);body.Children.Add(externalList);
     body.Children.Add(Frame(update,new Thickness(14,10,14,12)));
     automatic.Click+=(s,e)=>{
       try{
@@ -343,8 +344,8 @@ sealed class MainPanel : Window {
   }
   void SelectLocal(ToolEntry entry){
     var picker=new Microsoft.Win32.OpenFileDialog{
-      Title=entry.Extension?"Выбери manifest.json в папке View":"Выбери "+entry.Name+".exe",
-      Filter=entry.Extension?"Манифест View|manifest.json":entry.Name+"|"+entry.Name+".exe",
+      Title=entry.Extension?"Выбери manifest.json в папке View":entry.Name=="Mix"?"Выбери Mix.Launcher.exe или Mix.exe":"Выбери "+entry.Name+".exe",
+      Filter=entry.Extension?"Манифест View|manifest.json":entry.Name=="Mix"?"Mix|Mix.Launcher.exe;Mix.exe":entry.Name+"|"+entry.Name+".exe",
       CheckFileExists=true,Multiselect=false
     };
     if(picker.ShowDialog(this)!=true)return;
@@ -363,9 +364,9 @@ sealed class MainPanel : Window {
       if(tool.Available&&tool.Extension)continue;
       string tag;
       var installed=ToolInstaller.Installed(managedRoot??root,tool.Name,out tag);
-      var managedVersion=Catalog.Parse(tag);
+      var managedVersion=tool.Name=="Mix"&&installed!=null?Catalog.InstalledVersion("Mix",installed):Catalog.Parse(tag);
       if(installed!=null&&PreferManaged(tool.Version,managedVersion)&&Catalog.UseSelected(tool,installed)){
-        tool.Managed=true;tool.Version=Catalog.Parse(tag)??tool.Version;
+        tool.Managed=true;tool.Version=managedVersion??tool.Version;
         var version=Catalog.Pretty(tool.Version);
         tool.VersionLabel=(tool.Extension?"Файлы расширения":"Установлено в Hub")+(version==null?"":" · "+version);
       }
@@ -502,7 +503,30 @@ sealed class MainPanel : Window {
     }
     int visibleCount=list.Children.Count;
     catalogCount.Text=(wideCards?"Показано ":"")+visibleCount+" из "+entries.Length;
-    if(visibleCount==0)list.Children.Add(Text(EmptyMessage(mode,q),14,"HubDim",false));
+    RenderExternal(mode,q);
+    if(visibleCount==0&&externalList.Visibility!=Visibility.Visible)list.Children.Add(Text(EmptyMessage(mode,q),14,"HubDim",false));
+  }
+
+  void RenderExternal(CatalogFilter mode,string[] query){
+    externalList.Children.Clear();
+    var cards=mode==CatalogFilter.All?Catalog.External().Where(x=>Catalog.Matches(x,query)).ToArray():new ExternalProject[0];
+    externalList.Visibility=cards.Length==0?Visibility.Collapsed:Visibility.Visible;
+    if(cards.Length==0)return;
+    externalList.Children.Add(Text("Сторонние проекты",17,"HubText",true));
+    var note=Text("Внешние ссылки. Hub не скачивает, не запускает и не обновляет эти программы.",12,"HubDim",false);
+    note.Margin=new Thickness(0,3,0,8);externalList.Children.Add(note);
+    foreach(var project in cards){
+      var stack=new StackPanel();
+      stack.Children.Add(Text(project.Name,14,"HubText",true));
+      stack.Children.Add(Text(project.Subtitle,12,"HubDim",false));
+      var button=Btn("Открыть GitHub",()=>OpenUrl(project.Url));
+      button.HorizontalAlignment=HorizontalAlignment.Left;
+      button.ToolTip=project.Url;
+      System.Windows.Automation.AutomationProperties.SetName(button,"Открыть "+project.Name+" на GitHub");
+      stack.Children.Add(button);
+      var frame=Frame(stack,new Thickness(13,9,12,9));frame.Tag=project.Url;
+      externalList.Children.Add(frame);
+    }
   }
 
   readonly Border viewGuide;
@@ -585,7 +609,7 @@ sealed class MainPanel : Window {
   }
   string[] VisibleCards(){return list.Children.OfType<Border>().Select(x=>x.Tag as string).ToArray();}
   void AssertCards(params string[] names){
-    if(!VisibleCards().SequenceEqual(names)||catalogCount.Text!="Показано "+names.Length+" из 5")
+    if(!VisibleCards().SequenceEqual(names)||catalogCount.Text!="Показано "+names.Length+" из "+tools.Length)
       throw new Exception("Filter selection "+filter.SelectedIndex+": got "+String.Join(",",VisibleCards()));
   }
   void VerifyFilters(string dir){
@@ -610,13 +634,13 @@ sealed class MainPanel : Window {
          !blink.Managed||blink.Version!=new Version(9,1,1,0)||PinnedUpdate(blink)!=Catalog.Parse(ToolInstaller.KnownVersion("Blink")))
         throw new Exception("Read old managed package and version");
       checkedVersions["Slot"]=new Version(1,3,36,0);
-      Render();AssertCards("Slot","Sync","Link","View","Blink");
+      Render();AssertCards("Slot","Sync","Link","View","Blink","Mix");
       filter.SelectedIndex=(int)CatalogFilter.Local;AssertCards("View","Blink");
-      filter.SelectedIndex=(int)CatalogFilter.Download;AssertCards("Slot","Sync","Link");
+      filter.SelectedIndex=(int)CatalogFilter.Download;AssertCards("Slot","Sync","Link","Mix");
       search.Text="браузера";AssertCards();
       downloading="View";downloadStatus="Проверяю пакет…";Render();AssertCards("View");
       if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download must remain easy to cancel");
-      downloading=null;search.Clear();AssertCards("Slot","Sync","Link");
+      downloading=null;search.Clear();AssertCards("Slot","Sync","Link","Mix");
       filter.SelectedIndex=(int)CatalogFilter.Updates;AssertCards("View","Blink");
       search.Text="браузера";AssertCards("View");
       search.Clear();
@@ -678,10 +702,10 @@ sealed class MainPanel : Window {
     if(ToolsAutoEnabled(home))throw new Exception("Auto-update initially opt in");
   }
   public void Verify(string directory){
-    if(tools.Length!=5||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink"}))throw new Exception("Catalog");
+    if(tools.Length!=6||!tools.Select(x=>x.Name).SequenceEqual(new[]{"Slot","Sync","Link","View","Blink","Mix"}))throw new Exception("Catalog");
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
     if(HubUpdate.ExactRelease(new Version(0,1,7,0))!="https://github.com/uvi0n/Hub/releases/download/v0.1.7/"||HubUpdate.ExactRelease(new Version(0,1,7,8))!=null)throw new Exception("Exact update URLs");
-    if(list.Children.Count!=5||Icon==null)throw new Exception("Cards or embedded logo");
+    if(list.Children.Count!=6||Icon==null)throw new Exception("Cards or embedded logo");
     downloading="Sync";downloadStatus="Проверяю пакет…";Render();
     if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download progress row");
     downloading=null;Render();
@@ -692,8 +716,8 @@ sealed class MainPanel : Window {
       if(viewGuide.ActualWidth>width||search.ActualWidth<90)throw new Exception("Responsive View guide");
     }
     search.Text="браузера";if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search");
-    search.Clear();if(list.Children.Count!=5)throw new Exception("Search clear");
-    foreach(var test in new[]{"АйФоН","ютуб DOTA","виджеты обои","удалёнка anydesk"}){
+    search.Clear();if(list.Children.Count!=6)throw new Exception("Search clear");
+    foreach(var test in new[]{"АйФоН","ютуб DOTA","виджеты обои","удалёнка anydesk","громкость наушники"}){
       search.Text=test;if(list.Children.Count!=1||!(list.Children[0] is Border))throw new Exception("Search alias "+test);
     }
     search.Text="фывапрол";if(list.Children.Count!=1||!(list.Children[0] is TextBlock))throw new Exception("No matches");
@@ -704,8 +728,30 @@ sealed class MainPanel : Window {
        Catalog.ReleaseStatus(fixture,new Version(1,3,37,0))!="есть обновление 1.3.37"||
        Catalog.ReleaseStatus(fixture,new Version(1,3,36,0))!="релиз на проверке"||
        Catalog.AvailableUpdate(fixture,new Version(1,3,36,0)))throw new Exception("Release status guard");
+    if(Catalog.External().Any(x=>ToolInstaller.KnownVersion(x.Name)!=null))throw new Exception("External link exposed to installer");
+    if(externalList.Children.OfType<Border>().Select(x=>x.Tag as string).SequenceEqual(new[]{"https://github.com/Flowseal/zapret-discord-youtube","https://github.com/Flowseal/tg-ws-proxy"})==false)
+      throw new Exception("External links");
+    search.Text="tg-ws-proxy";
+    if(list.Children.Count!=0||externalList.Children.OfType<Border>().Count()!=1)throw new Exception("External link search");
+    filter.SelectedIndex=(int)CatalogFilter.Download;
+    if(externalList.Visibility!=Visibility.Collapsed)throw new Exception("External link shown in download filter");
+    filter.SelectedIndex=(int)CatalogFilter.All;
+    search.Clear();
     VerifyFilters(directory);
     VerifyManaged(directory);
+    var mixProfile=Path.Combine(directory,"mix-fixture-"+Guid.NewGuid().ToString("N"));
+    var mixFolder=Path.Combine(mixProfile,"tools","Mix","v"+ToolInstaller.KnownVersion("Mix"));
+    var mixLauncher=Path.Combine(mixFolder,"Mix.Launcher.exe");
+    Directory.CreateDirectory(mixFolder);
+    File.WriteAllText(mixLauncher,"launcher stub");
+    if(ToolInstaller.Installed(mixProfile,"Mix")!=null)throw new Exception("Incomplete Mix must not be launcher-ready");
+    File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(mixFolder,"Mix.exe"));
+    File.WriteAllText(Path.Combine(mixFolder,"NAudio.Core.dll"),"library stub");
+    File.WriteAllText(Path.Combine(mixFolder,"NAudio.Wasapi.dll"),"library stub");
+    var mixTools=ReadCatalog(mixProfile,Path.Combine(mixProfile,"missing"),mixProfile,mixProfile);
+    var mixTool=mixTools.Single(x=>x.Name=="Mix");
+    if(!mixTool.Managed||mixTool.Target!=mixLauncher||mixTool.Version!=HubUpdate.Current)
+      throw new Exception("Use Mix launcher but display payload version");
     if(UpdateQueue(new[]{fixture},null).Length!=0)throw new Exception("External updates must not be queued");
     if(!Resources.MergedDictionaries[0].Contains(typeof(System.Windows.Controls.Primitives.ScrollBar)))throw new Exception("Blue scroll skin missing");
     body.Measure(new Size(790,900));body.Arrange(new Rect(0,0,790,body.DesiredSize.Height));body.UpdateLayout();
@@ -721,6 +767,6 @@ sealed class MainPanel : Window {
       var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
       using(var f=File.Create(Path.Combine(directory,width==320?"hub-preview-narrow.png":"hub-preview.png")))png.Save(f);
     }
-    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: five tools, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
+    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
   }
 }

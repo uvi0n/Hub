@@ -22,7 +22,8 @@ static class ToolInstaller {
     new Package("Sync","v0.1.7","Sync-Windows-x64.zip","586ba7177b4e15448b61368dc52badcf96199479219b0b0c58a89fb1ad4cd8e4","Sync.exe",1*MiB,true),
     new Package("Link","v0.1.6","Link-Windows-x64.zip","a83fdef74c0ffb40434fa2e796cf4d4a6b9b4584cf87ab6411539106a3887b92","Link.exe",1*MiB,true),
     new Package("View","v0.1.6","View-Chrome-Edge.zip","9ef65600bb4bc93b23bd56edb2161ac6d149fc4a23954f55bc3d67a6e7402a8f",@"extension\manifest.json",1*MiB,true),
-    new Package("Blink","v9.1.3","Blink-Windows-x64.zip","b8e2c60380898af46720df7486e8f32d5ab3b37579b87b7ca1c5e845dc6c7deb",@"Blink\Blink.exe",30*MiB,true)
+    new Package("Blink","v9.1.3","Blink-Windows-x64.zip","b8e2c60380898af46720df7486e8f32d5ab3b37579b87b7ca1c5e845dc6c7deb",@"Blink\Blink.exe",30*MiB,true),
+    new Package("Mix","v0.1.6","Mix-win-x64.zip","4b2985862e2f1b0a2605d39870159f82bd6568854cc2bc607472b1328d3ee9ea","Mix.Launcher.exe",4*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}
@@ -53,9 +54,14 @@ static class ToolInstaller {
     string home=Path.Combine(root,"tools"), app=Path.Combine(home,p.Name), folder=Path.Combine(app,tag);
     string candidate=Path.Combine(folder,p.Entry);
     if(!RealDir(root)||!RealDir(home)||!RealDir(app)||!RealDir(folder)||!RealDir(Path.GetDirectoryName(candidate)))return null;
-    try{return File.Exists(candidate)&&(File.GetAttributes(candidate)&FileAttributes.ReparsePoint)==0?candidate:null;}
+    try{return ValidPackageEntry(p,folder,candidate)?candidate:null;}
     catch{return null;}
   }
+  static bool ValidPackageEntry(Package p,string root,string candidate){
+    if(!RealFile(candidate))return false;
+    return p.Name!="Mix"||new[]{"Mix.exe","NAudio.Core.dll","NAudio.Wasapi.dll"}.All(x=>RealFile(Path.Combine(root,x)));
+  }
+  static bool RealFile(string p){try{return File.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)==0;}catch{return false;}}
   static bool RealDir(string p){try{return Directory.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)==0;}catch{return false;}}
   static void EnsureDir(string p){Directory.CreateDirectory(p);if(!RealDir(p))throw new IOException("Недопустимая папка установки.");}
   static bool Host(Uri u){
@@ -225,7 +231,7 @@ static class ToolInstaller {
       cancel.ThrowIfCancellationRequested();
       if(p.Zip)Extract(package,files,cancel);
       else File.Move(package,Path.Combine(files,p.Entry));
-      if(!File.Exists(Path.Combine(files,p.Entry)))throw new IOException("В пакете не найдено приложение.");
+      if(!ValidPackageEntry(p,files,Path.Combine(files,p.Entry)))throw new IOException("В пакете не найдено приложение.");
       cancel.ThrowIfCancellationRequested();
       Directory.Move(files,final);ClearRollback(root,p);
       return Path.Combine(final,p.Entry);
