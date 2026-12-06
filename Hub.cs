@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.16.0")]
-[assembly: AssemblyFileVersion("0.1.16.0")]
+[assembly: AssemblyVersion("0.1.17.0")]
+[assembly: AssemblyFileVersion("0.1.17.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -103,7 +103,7 @@ sealed class MainPanel : Window {
   static readonly IDictionary<string,BitmapSource> CardIcons=LoadCardIcons();
   static IDictionary<string,BitmapSource> LoadCardIcons(){
     var result=new Dictionary<string,BitmapSource>(StringComparer.Ordinal);
-    foreach(var filename in new[]{"Slot.png","Sync.ico","Link.ico","View.png","Blink.ico","Mix.png","Space.ico","Preset.png"}){
+    foreach(var filename in new[]{"Slot.png","Sync.ico","Link.ico","View.png","Blink.ico","Mix.png","Space.ico","Preset.ico"}){
       using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.AppIcon."+filename)){
         if(stream==null)throw new IOException("Missing embedded project icon: "+filename);
         var decoder=BitmapDecoder.Create(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);

@@ -24,8 +24,8 @@ static class ToolInstaller {
     new Package("View","v0.2.5","View-Chrome-Edge.zip","9ef4964d9f7190d459726bd51a23bf27db294290def04e3c9ee1db5075d39ad9",@"extension\manifest.json",1*MiB,true),
     new Package("Blink","v9.1.5","Blink-Windows-x64.zip","cf59b8b8686751e0c6098c4887332ca2afe10a3b30f47d20fc4da795a2f52808",@"Blink\Blink.exe",30*MiB,true),
     new Package("Mix","v0.1.16","Mix-win-x64.zip","b847f97b8f27af49c353a0822d73a97715d5e440cbd0dab2e349bc0b43d1b243","Mix.Launcher.exe",4*MiB,true),
-    new Package("Space","v0.1.1","Space-Windows-x64.zip","e692cb5b3dfe62bba19d07694b3493a9815c7d4632e6e38efe9262f997325487","Space.exe",2*MiB,true),
-    new Package("Preset","v0.1.0","Preset-Windows-x64.zip","b607eb74a51630e007e22fbb14fb7bbfd7be670ac0e928996ce583485449d99d","Preset.exe",1*MiB,true)
+    new Package("Space","v0.1.2","Space-Windows-x64.zip","5c7f78fcc60a3761b0fe399d70dfb625f19666ed1a6153a93d7200542fe46e03","Space.exe",2*MiB,true),
+    new Package("Preset","v0.1.2","Preset-Windows-x64.zip","48b110fc0a7bd10a3d8817a8461022c630b95ee834690836fb3e3749db118b18","Preset.exe",1*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}
@@ -151,7 +151,7 @@ static class ToolInstaller {
   static string[] Prior(string name){
     return name=="Link"?new[]{"v0.1.9","v0.1.8","v0.1.7","v0.1.6","v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.8","v0.1.7","v0.1.6","v0.1.5","v0.1.4"}:
            name=="View"?new[]{"v0.2.4","v0.1.6","v0.1.3","v0.1.2"}:name=="Blink"?new[]{"v9.1.4","v9.1.3","v9.1.2","v9.1.1"}:
-           name=="Slot"?new[]{"v1.3.49","v1.3.48","v1.3.45","v1.3.35"}:name=="Mix"?new[]{"v0.1.7","v0.1.6"}:name=="Space"?new[]{"v0.1.0"}:new string[0];
+           name=="Slot"?new[]{"v1.3.49","v1.3.48","v1.3.45","v1.3.35"}:name=="Mix"?new[]{"v0.1.7","v0.1.6"}:name=="Space"?new[]{"v0.1.1","v0.1.0"}:name=="Preset"?new[]{"v0.1.1","v0.1.0"}:new string[0];
   }
   static string[] Tags(Package p){return new[]{p.Tag}.Concat(Prior(p.Name)).Distinct(StringComparer.Ordinal).ToArray();}
   public static bool OwnsEntryPath(string root,string name,string path){

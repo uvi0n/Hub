@@ -5,7 +5,7 @@ $out=[IO.Path]::GetFullPath($OutputDirectory)
 [void][IO.Directory]::CreateDirectory($out)
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $payload='/resource:'+(Join-Path $r 'Themes.xaml')+',Hub.Themes.xaml'
-$appIcons=@('Slot.png','Sync.ico','Link.ico','View.png','Blink.ico','Mix.png','Space.ico','Preset.png') | ForEach-Object {
+$appIcons=@('Slot.png','Sync.ico','Link.ico','View.png','Blink.ico','Mix.png','Space.ico','Preset.ico') | ForEach-Object {
   $iconPath=Join-Path $r ('branding\apps\'+$_)
   if(!(Test-Path -LiteralPath $iconPath -PathType Leaf)){throw "Missing Hub card icon: $_"}
   '/resource:'+$iconPath+',Hub.AppIcon.'+$_
