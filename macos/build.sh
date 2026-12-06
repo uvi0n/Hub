@@ -25,5 +25,5 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Hub.icns"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Hub"
+lipo "$app/Contents/MacOS/Hub" -verify_arch arm64 x86_64
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Hub-macOS-universal.zip"

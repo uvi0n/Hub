@@ -44,7 +44,7 @@ struct Product: Identifiable {
         .init(name: "Slot", purpose: "Виджеты и рабочий стол", symbol: "square.grid.2x2", tint: Color(hex: 0xA2B6FF), delivery: .preview("v1.3.35", "Slot-macOS-0.1.0-preview.zip")),
         .init(name: "Sync", purpose: "Экран телефона на компьютере", symbol: "iphone", tint: Color(hex: 0x90DCCA), delivery: .unavailable),
         .init(name: "Link", purpose: "Удалённая помощь и управление", symbol: "display.2", tint: Color(hex: 0x8DD8F9), delivery: .unavailable),
-        .init(name: "View", purpose: "Видео поверх других окон", symbol: "pip", tint: Color(hex: 0xC1ADF7), delivery: .extensionZip("v0.1.2", "View-Chrome-Edge.zip")),
+        .init(name: "View", purpose: "Видео поверх других окон", symbol: "pip", tint: Color(hex: 0xC1ADF7), delivery: .extensionZip("v0.1.3", "View-Chrome-Edge.zip")),
         .init(name: "Blink", purpose: "Быстрая передача файлов", symbol: "paperplane", tint: Color(hex: 0xFFD497), delivery: .unavailable),
     ]
 }
