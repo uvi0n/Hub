@@ -20,3 +20,8 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/macos-preview.yml
+!/branding/
+/branding/*
+!/branding/apps/
+!/branding/apps/*.ico
+!/branding/apps/*.png

@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.11.0")]
-[assembly: AssemblyFileVersion("0.1.11.0")]
+[assembly: AssemblyVersion("0.1.12.0")]
+[assembly: AssemblyFileVersion("0.1.12.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -100,6 +100,21 @@ enum CatalogFilter { All, Local, Download, Updates }
 
 sealed class MainPanel : Window {
   static Brush B(string hex) {return (Brush)new BrushConverter().ConvertFromString(hex);}
+  static readonly IDictionary<string,BitmapSource> CardIcons=LoadCardIcons();
+  static IDictionary<string,BitmapSource> LoadCardIcons(){
+    var result=new Dictionary<string,BitmapSource>(StringComparer.Ordinal);
+    foreach(var filename in new[]{"Slot.png","Sync.ico","Link.ico","View.png","Blink.ico","Mix.png"}){
+      using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Hub.AppIcon."+filename)){
+        if(stream==null)throw new IOException("Missing embedded project icon: "+filename);
+        var decoder=BitmapDecoder.Create(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+        var frame=decoder.Frames.OrderByDescending(x=>Math.Min(x.PixelWidth,x.PixelHeight)).First();
+        if(Math.Min(frame.PixelWidth,frame.PixelHeight)<24)throw new IOException("Project icon is too small: "+filename);
+        if(frame.CanFreeze)frame.Freeze();
+        result.Add(Path.GetFileNameWithoutExtension(filename),frame);
+      }
+    }
+    return result;
+  }
   readonly string root, docs, desk, local, toolRoot;
   readonly StackPanel body=new StackPanel{Margin=new Thickness(25,16,25,22)};
   readonly StackPanel list=new StackPanel();
@@ -443,8 +458,9 @@ sealed class MainPanel : Window {
       row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
       row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
       row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-      var iconText=new TextBlock{Text=tool.Glyph,FontSize=22,Foreground=B(tool.Accent),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
-      var tile=new Border{Width=39,Height=39,CornerRadius=new CornerRadius(10),Child=iconText,Margin=new Thickness(0,1,11,0),VerticalAlignment=VerticalAlignment.Center};
+      var appIcon=new Image{Source=CardIcons[tool.Name],Width=30,Height=30,Stretch=Stretch.Uniform,SnapsToDevicePixels=true,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+      RenderOptions.SetBitmapScalingMode(appIcon,BitmapScalingMode.HighQuality);
+      var tile=new Border{Width=39,Height=39,CornerRadius=new CornerRadius(10),Child=appIcon,Margin=new Thickness(0,1,11,0),VerticalAlignment=VerticalAlignment.Center};
       tile.SetResourceReference(Border.BackgroundProperty,"HubButtonBg");
       if(wideCards)row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
       Grid.SetRowSpan(tile,2);row.Children.Add(tile);
@@ -706,6 +722,13 @@ sealed class MainPanel : Window {
     if(Catalog.LatestFrom("{\"tag_name\":\"v0.1.10\"}")!=new Version(0,1,10,0)||Catalog.LatestFrom("{\"tag_name\":\"bad\"}")!=null)throw new Exception("Release parser");
     if(HubUpdate.ExactRelease(new Version(0,1,7,0))!="https://github.com/uvi0n/Hub/releases/download/v0.1.7/"||HubUpdate.ExactRelease(new Version(0,1,7,8))!=null)throw new Exception("Exact update URLs");
     if(list.Children.Count!=6||Icon==null)throw new Exception("Cards or embedded logo");
+    foreach(var card in list.Children.OfType<Border>()){
+      var tile=((Grid)card.Child).Children.OfType<Border>().Single();
+      var appImage=tile.Child as Image;
+      if(appImage==null||appImage.Source!=CardIcons[(string)card.Tag]||!CardIcons[(string)card.Tag].IsFrozen)
+        throw new Exception("Original project icon is not decoded for "+card.Tag);
+    }
+    if(CardIcons.Values.Distinct().Count()!=6)throw new Exception("Project icon was reused");
     downloading="Sync";downloadStatus="Проверяю пакет…";Render();
     if(downloadText==null||downloadText.Text!=downloadStatus)throw new Exception("Download progress row");
     downloading=null;Render();
@@ -767,6 +790,12 @@ sealed class MainPanel : Window {
       var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
       using(var f=File.Create(Path.Combine(directory,width==320?"hub-preview-narrow.png":"hub-preview.png")))png.Save(f);
     }
-    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
+    wideCards=true;Render();
+    shell.Measure(new Size(790,1030));shell.Arrange(new Rect(0,0,790,1030));shell.UpdateLayout();
+    var cardsBitmap=new RenderTargetBitmap(790,1030,96,96,PixelFormats.Pbgra32);
+    cardsBitmap.Render(shell);
+    var cardsPng=new PngBitmapEncoder();cardsPng.Frames.Add(BitmapFrame.Create(cardsBitmap));
+    using(var file=File.Create(Path.Combine(directory,"hub-project-icons.png")))cardsPng.Save(file);
+    File.WriteAllText(Path.Combine(directory,"hub-test.txt"),"PASS: six original project icons, six tools, external link isolation, search, usage filters, pinned update policy, legacy fallbacks, scoped shortcuts, rollback/uninstall with recoverable backups, hidden 320/790px WPF layout and theme.\n"+String.Join("\n",tools.Select(x=>x.Name+": "+x.Available+" "+x.VersionLabel)));
   }
 }
