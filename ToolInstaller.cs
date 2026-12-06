@@ -23,7 +23,7 @@ static class ToolInstaller {
     new Package("Link","v0.1.6","Link-Windows-x64.zip","a83fdef74c0ffb40434fa2e796cf4d4a6b9b4584cf87ab6411539106a3887b92","Link.exe",1*MiB,true),
     new Package("View","v0.1.6","View-Chrome-Edge.zip","9ef65600bb4bc93b23bd56edb2161ac6d149fc4a23954f55bc3d67a6e7402a8f",@"extension\manifest.json",1*MiB,true),
     new Package("Blink","v9.1.3","Blink-Windows-x64.zip","b8e2c60380898af46720df7486e8f32d5ab3b37579b87b7ca1c5e845dc6c7deb",@"Blink\Blink.exe",30*MiB,true),
-    new Package("Mix","v0.1.6","Mix-win-x64.zip","4b2985862e2f1b0a2605d39870159f82bd6568854cc2bc607472b1328d3ee9ea","Mix.Launcher.exe",4*MiB,true)
+    new Package("Mix","v0.1.7","Mix-win-x64.zip","5f4cc47b13a02e7e36cacaaa3db6a0a553eee057ff35a3cd2d55efb13471ec21","Mix.Launcher.exe",4*MiB,true)
   };
   static Package Find(string name){return packages.FirstOrDefault(x=>x.Name==name);}
   public static string KnownVersion(string name){var p=Find(name);return p==null?null:p.Tag.TrimStart('v');}
@@ -149,7 +149,7 @@ static class ToolInstaller {
   static string[] Prior(string name){
     return name=="Link"?new[]{"v0.1.5","v0.1.4","v0.1.3"}:name=="Sync"?new[]{"v0.1.6","v0.1.5","v0.1.4"}:
            name=="View"?new[]{"v0.1.3","v0.1.2"}:name=="Blink"?new[]{"v9.1.2","v9.1.1"}:
-           name=="Slot"?new[]{"v1.3.45","v1.3.35"}:new string[0];
+           name=="Slot"?new[]{"v1.3.45","v1.3.35"}:name=="Mix"?new[]{"v0.1.6"}:new string[0];
   }
   static string[] Tags(Package p){return new[]{p.Tag}.Concat(Prior(p.Name)).Distinct(StringComparer.Ordinal).ToArray();}
   public static bool OwnsEntryPath(string root,string name,string path){

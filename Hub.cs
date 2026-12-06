@@ -18,8 +18,8 @@ using System.Windows.Shell;
 
 [assembly: AssemblyTitle("Hub")]
 [assembly: AssemblyProduct("Hub")]
-[assembly: AssemblyVersion("0.1.10.0")]
-[assembly: AssemblyFileVersion("0.1.10.0")]
+[assembly: AssemblyVersion("0.1.11.0")]
+[assembly: AssemblyFileVersion("0.1.11.0")]
 
 sealed class InlineProgress : IProgress<string> {
   readonly Action<string> action;
@@ -53,7 +53,7 @@ static class HubApp {
           bool rejected=false;try{ToolInstaller.EntryPath(dir,name);}catch(IOException){rejected=true;}
           if(!rejected)throw new IOException("Unsafe zip entry accepted.");
         }
-        File.WriteAllText(Path.Combine(dir,"installer-test.txt"),"PASS: five official downloads, pinned hashes, safe extraction, retry, and traversal guards.");
+        File.WriteAllText(Path.Combine(dir,"installer-test.txt"),"PASS: six official downloads, pinned hashes, safe extraction, retry, and traversal guards.");
         return 0;
       }catch(Exception e){File.WriteAllText(Path.Combine(dir,"installer-test.txt"),e.ToString());return 2;}
     }
